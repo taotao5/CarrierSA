@@ -2,6 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+FOUNDATION_EXPORT NSString * const CSCarrierBundlesRootPath;
 FOUNDATION_EXPORT NSString * const CSCarrierBundleLinksPath;
 FOUNDATION_EXPORT NSString * const CSCarrier1LinkName;
 FOUNDATION_EXPORT NSString * const CSCarrier2LinkName;
@@ -9,9 +10,9 @@ FOUNDATION_EXPORT NSString * const CSCMCCBundlePath;
 FOUNDATION_EXPORT NSString * const CSCMCCNamedBundlePath;
 FOUNDATION_EXPORT NSString * const CSCMHKBundlePath;
 FOUNDATION_EXPORT NSString * const CSCMHKNamedBundlePath;
-FOUNDATION_EXPORT NSString * const CSCTMBundlePath;
-FOUNDATION_EXPORT NSString * const CSCTMNamedBundlePath;
 FOUNDATION_EXPORT NSString * const CSNonPublicBundlePath;
+FOUNDATION_EXPORT NSString * const CSNonPublicDerPriRelPath;
+FOUNDATION_EXPORT NSString * const CSNonPublicDerPriVersion;
 
 typedef NS_ENUM(NSInteger, CSLinkKind) {
     CSLinkKindMissing = 0,
@@ -119,5 +120,55 @@ FOUNDATION_EXPORT NSString *CSDisplayNameForTarget(NSString *_Nullable target);
 /// Asks the private CoreTelephony subscription API for the SIM slot currently
 /// providing cellular data. Keys: slot (1/2, or 0 when unknown), source, detail.
 FOUNDATION_EXPORT NSDictionary<NSString *, id> *CSDetectActiveDataSlot(void);
+
+#pragma mark - Overlay 5G SA Roaming Patch
+
+@interface CSOverlayStatus : NSObject
+@property (nonatomic, assign) NSInteger slot;
+@property (nonatomic, copy, nullable) NSString *carrierName;
+@property (nonatomic, copy, nullable) NSString *overlayPath;
+@property (nonatomic, assign) BOOL overlayExists;
+@property (nonatomic, assign) BOOL overlayReadable;
+@property (nonatomic, assign) BOOL hasBackup;
+@property (nonatomic, assign) BOOL isPatched;
+@property (nonatomic, assign) BOOL allowSAOnWiFi;
+@property (nonatomic, assign) BOOL show5GSA;
+@property (nonatomic, assign) BOOL enable5GSAByDefault;
+@property (nonatomic, assign) BOOL supportsVoNR;
+@property (nonatomic, assign) BOOL smsOverNR;
+@property (nonatomic, copy, nullable) NSString *derPriFileName;
+@property (nonatomic, copy, nullable) NSString *derPriFileVersion;
+@property (nonatomic, assign) BOOL overlayDirLocked;
+@property (nonatomic, assign) NSInteger lockedDirCount;
+@property (nonatomic, assign) NSInteger totalDirCount;
+@property (nonatomic, copy, nullable) NSString *errorMessage;
+@end
+
+@interface CSOverlayOperationResult : NSObject
+@property (nonatomic, assign) BOOL ok;
+@property (nonatomic, copy) NSString *message;
+@property (nonatomic, strong, nullable) CSOverlayStatus *status;
+@property (nonatomic, copy) NSArray<NSString *> *warnings;
+@end
+
+/// Inspects the active Overlay plist for a SIM slot (1 or 2) under carrierBundlesRoot.
+FOUNDATION_EXPORT CSOverlayStatus *CSInspectOverlay(NSString *carrierBundlesRoot, NSInteger slot);
+
+/// Backs up the slot's active Overlay plist (keeping all existing carrier IMS/VoLTE/APN
+/// keys intact) and injects AllowSAOnWiFiAssociation, 5G SA switches, VoNR/SMS-NR, and
+/// the official NonPublicNetwork .der.pri relative path for Qualcomm X80 5G SA roaming.
+FOUNDATION_EXPORT CSOverlayOperationResult *CSApplyOverlaySARoaming(NSString *carrierBundlesRoot,
+                                                                    NSInteger slot,
+                                                                    BOOL lockDirectories);
+
+/// Unlocks Overlay/Carrier Bundles directories and restores the original backed-up Overlay plist.
+FOUNDATION_EXPORT CSOverlayOperationResult *CSRestoreOverlayBackup(NSString *carrierBundlesRoot,
+                                                                   NSInteger slot);
+
+/// Locks (0555 + uchg) or unlocks (clear uchg + 0755) all 4 carrier bundle directories together
+/// so the user can toggle eSIMs freely without deleting their Overlay patch.
+FOUNDATION_EXPORT CSOverlayOperationResult *CSSetCarrierDirsLocked(NSString *carrierBundlesRoot,
+                                                                   BOOL locked,
+                                                                   NSInteger slot);
 
 NS_ASSUME_NONNULL_END

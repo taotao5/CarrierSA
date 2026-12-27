@@ -4,7 +4,7 @@
 
 ## 定位
 
-CarrierSwitch 是一个给双卡 iPhone 用的 carrier bundle 链接切换器：让已经存在于设备上的 `46000` / `45412` / `45501` / `NonPublicNetwork.bundle` 之间切换 `Carrier1Bundle.bundle` 或 `Carrier2Bundle.bundle` 的指向。
+CarrierSwitch 是一个给双卡 iPhone 用的 carrier bundle 链接切换器：让已经存在于设备上的 `46002` / `45412` / `45501` / `NonPublicNetwork.bundle` 之间切换 `Carrier1Bundle.bundle` 或 `Carrier2Bundle.bundle` 的指向。
 
 它不是运营商解锁工具，不提供 carrier bundle 文件，不保证信号、数据、VoLTE 或热点，也不自动重启手机。
 

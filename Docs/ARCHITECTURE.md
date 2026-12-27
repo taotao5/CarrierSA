@@ -50,7 +50,7 @@
 
 候选路径按 iOS 版本差异排序：
 
-- CMCC：`46000` → `CMCC_cn.bundle`
+- CMCC：`46002` → `CMCC_cn.bundle`
 - CMHK：`45412` → `CMCC_hk.bundle`
 - CTM：`45501` → `CTM_mo.bundle`
 - NonPublic：`NonPublicNetwork.bundle`

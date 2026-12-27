@@ -10,16 +10,21 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifndef UF_IMMUT
+#define UF_IMMUT 0x0002
+#endif
+
+NSString * const CSCarrierBundlesRootPath = @"/private/var/mobile/Library/Carrier Bundles";
 NSString * const CSCarrierBundleLinksPath = @"/private/var/mobile/Library/Carrier Bundles/BundleLinks";
 NSString * const CSCarrier1LinkName = @"Carrier1Bundle.bundle";
 NSString * const CSCarrier2LinkName = @"Carrier2Bundle.bundle";
-NSString * const CSCMCCBundlePath = @"/System/Library/Carrier Bundles/iPhone/46000";
+NSString * const CSCMCCBundlePath = @"/System/Library/Carrier Bundles/iPhone/46002";
 NSString * const CSCMCCNamedBundlePath = @"/System/Library/Carrier Bundles/iPhone/CMCC_cn.bundle";
 NSString * const CSCMHKBundlePath = @"/System/Library/Carrier Bundles/iPhone/45412";
 NSString * const CSCMHKNamedBundlePath = @"/System/Library/Carrier Bundles/iPhone/CMCC_hk.bundle";
-NSString * const CSCTMBundlePath = @"/System/Library/Carrier Bundles/iPhone/45501";
-NSString * const CSCTMNamedBundlePath = @"/System/Library/Carrier Bundles/iPhone/CTM_mo.bundle";
 NSString * const CSNonPublicBundlePath = @"/System/Library/Carrier Bundles/iPhone/NonPublicNetwork.bundle";
+NSString * const CSNonPublicDerPriRelPath = @"../../../../../../System/Library/Carrier Bundles/iPhone/NonPublicNetwork.bundle/overrides_V53_V54_V57.der.pri";
+NSString * const CSNonPublicDerPriVersion = @"0.1.161";
 
 @implementation CSBackupItem
 @end
@@ -244,6 +249,11 @@ static CSOperationResult *CSMakeResult(BOOL ok, NSString *message, CSWorkspaceSt
 
 static BOOL CSSetDirectoryMode(NSString *directory, unsigned int mode, NSString **errorText)
 {
+    struct stat st;
+    if (CSLstat(directory, &st) && (st.st_flags & UF_IMMUT) != 0) {
+        wq_grant(directory);
+        chflags(directory.fileSystemRepresentation, st.st_flags & ~UF_IMMUT);
+    }
     NSDictionary<NSString *, NSNumber *> *identity = CSIdentity(directory);
     if (!identity) {
         if (errorText) *errorText = [NSString stringWithFormat:@"无法读取目录信息：%@", CSErrorText(errno)];
@@ -879,9 +889,473 @@ NSString *CSDisplayNameForTarget(NSString *target)
     if (!target.length) return @"未知配置";
     NSString *trimmed = [target hasSuffix:@"/"] ? [target substringToIndex:target.length - 1] : target;
     NSString *name = trimmed.lastPathComponent;
-    if ([name isEqualToString:@"46000"] || [name isEqualToString:@"CMCC_cn.bundle"]) return @"中国移动 CMCC";
+    if ([name isEqualToString:@"46002"] || [name isEqualToString:@"CMCC_cn.bundle"]) return @"CMCC";
     if ([name isEqualToString:@"45412"] || [name isEqualToString:@"CMCC_hk.bundle"]) return @"CMHK";
-    if ([name isEqualToString:@"45501"] || [name isEqualToString:@"CTM_mo.bundle"]) return @"CTM";
     if ([name isEqualToString:@"NonPublicNetwork.bundle"]) return @"NonPublicNetwork";
     return name.length ? name : trimmed;
+}
+
+#pragma mark - Overlay 5G SA Roaming Patch
+
+@implementation CSOverlayStatus
+@end
+
+@implementation CSOverlayOperationResult
+@end
+
+static NSString *CSOverlayBackupPathForFile(NSString *overlayPath)
+{
+    return [overlayPath stringByAppendingString:@".carrierswitch-orig.bak"];
+}
+
+static NSArray<NSString *> *CSOverlayLockDirectories(NSString *root)
+{
+    return @[
+        [root stringByAppendingPathComponent:@"BundleLinks"],
+        [root stringByAppendingPathComponent:@"Library"],
+        [root stringByAppendingPathComponent:@"Library/Preferences"],
+        [root stringByAppendingPathComponent:@"Overlay"],
+    ];
+}
+
+static NSString *_Nullable CSResolveActiveOverlayPath(NSString *carrierBundlesRoot, NSInteger slot, NSString **errorOut)
+{
+    if (slot != 1 && slot != 2) {
+        if (errorOut) *errorOut = @"不支持的卡槽编号";
+        return nil;
+    }
+    NSString *root = WQCanonicalVarPath(carrierBundlesRoot ?: @"");
+    NSString *prefsDir = [root stringByAppendingPathComponent:@"Library/Preferences"];
+    wq_grant(root);
+    wq_grant([root stringByAppendingPathComponent:@"Library"]);
+    wq_grant(prefsDir);
+
+    NSArray<NSString *> *linkNames = @[
+        [NSString stringWithFormat:@"com.apple.carrier_%ld.plist", (long)slot],
+        [NSString stringWithFormat:@"com.apple.operator_%ld.plist", (long)slot],
+    ];
+    for (NSString *linkName in linkNames) {
+        NSString *linkPath = [prefsDir stringByAppendingPathComponent:linkName];
+        struct stat st;
+        if (!CSLstat(linkPath, &st)) continue;
+        if (S_ISLNK(st.st_mode)) {
+            NSString *rawTarget = CSReadLink(linkPath);
+            if (!rawTarget.length) continue;
+            NSString *resolved = [rawTarget isAbsolutePath]
+                ? rawTarget
+                : [[prefsDir stringByAppendingPathComponent:rawTarget] stringByStandardizingPath];
+            return WQCanonicalVarPath(resolved);
+        }
+        if (S_ISREG(st.st_mode)) {
+            return WQCanonicalVarPath(linkPath);
+        }
+    }
+    if (errorOut) *errorOut = [NSString stringWithFormat:@"未找到卡%ld的 Overlay 指向（com.apple.carrier_%ld.plist）", (long)slot, (long)slot];
+    return nil;
+}
+
+static NSDictionary *_Nullable CSReadPlistDict(NSString *path)
+{
+    wq_grant(path.stringByDeletingLastPathComponent);
+    wq_grant(path);
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data.length) return nil;
+    id obj = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:nil];
+    return [obj isKindOfClass:NSDictionary.class] ? (NSDictionary *)obj : nil;
+}
+
+static BOOL CSWriteFileAtomicallyOrInPlace(NSString *path, NSData *data, NSString **errorOut)
+{
+    NSString *parent = path.stringByDeletingLastPathComponent;
+    wq_grant(parent);
+    wq_grant(path);
+    const char *cpath = path.fileSystemRepresentation;
+
+    struct stat st;
+    if (CSLstat(path, &st)) {
+        if ((st.st_flags & UF_IMMUT) != 0) {
+            chflags(cpath, st.st_flags & ~UF_IMMUT);
+        }
+        if (S_ISREG(st.st_mode) && (st.st_mode & S_IWUSR) == 0) {
+            chmod(cpath, 0644);
+        }
+    }
+
+    int fd = open(cpath, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (fd < 0 && CSIsDenied(errno)) {
+        wq_grant(parent);
+        wq_grant(path);
+        fd = open(cpath, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
+    }
+    if (fd >= 0) {
+        BOOL ok = (ftruncate(fd, 0) == 0 && lseek(fd, 0, SEEK_SET) == 0);
+        const uint8_t *bytes = (const uint8_t *)data.bytes;
+        NSUInteger total = data.length, off = 0;
+        while (ok && off < total) {
+            ssize_t w = write(fd, bytes + off, total - off);
+            if (w < 0) {
+                if (errno == EINTR) continue;
+                ok = NO;
+                break;
+            }
+            off += (NSUInteger)w;
+        }
+        int savedErr = errno;
+        if (ok) fsync(fd);
+        close(fd);
+        if (ok) {
+            chmod(cpath, 0644);
+            NSData *readBack = [NSData dataWithContentsOfFile:path];
+            if ([readBack isEqualToData:data]) return YES;
+            if (errorOut) *errorOut = @"写后读回内容不一致";
+            return NO;
+        }
+        if (!CSIsDenied(savedErr)) {
+            if (errorOut) *errorOut = [NSString stringWithFormat:@"写入失败：%@", CSErrorText(savedErr)];
+            return NO;
+        }
+    } else if (!CSIsDenied(errno)) {
+        if (errorOut) *errorOut = [NSString stringWithFormat:@"打开文件失败：%@", CSErrorText(errno)];
+        return NO;
+    }
+
+    // Fallback: write temp file in same directory + atomic rename (handles root-owned 0644 files).
+    NSString *tempName = [NSString stringWithFormat:@".%@.carrierswitch-%@", path.lastPathComponent, NSUUID.UUID.UUIDString];
+    NSString *tempPath = [parent stringByAppendingPathComponent:tempName];
+    if (![data writeToFile:tempPath options:0 error:nil]) {
+        if (errorOut) *errorOut = [NSString stringWithFormat:@"写入临时文件失败：%@", CSErrorText(errno)];
+        return NO;
+    }
+    chmod(tempPath.fileSystemRepresentation, 0644);
+    if (rename(tempPath.fileSystemRepresentation, cpath) != 0) {
+        int err = errno;
+        CSUnlinkIfPresent(tempPath);
+        if (errorOut) *errorOut = [NSString stringWithFormat:@"替换文件失败：%@", CSErrorText(err)];
+        return NO;
+    }
+    NSData *readBack = [NSData dataWithContentsOfFile:path];
+    if (![readBack isEqualToData:data]) {
+        if (errorOut) *errorOut = @"替换后读回校验失败";
+        return NO;
+    }
+    return YES;
+}
+
+static void CSUnlockOverlayDirs(NSString *root, NSMutableArray<NSString *> *warnings)
+{
+    for (NSString *dir in CSOverlayLockDirectories(root)) {
+        struct stat st;
+        if (!CSLstat(dir, &st) || !S_ISDIR(st.st_mode)) continue;
+        wq_grant(dir);
+        if ((st.st_flags & UF_IMMUT) != 0) {
+            chflags(dir.fileSystemRepresentation, st.st_flags & ~UF_IMMUT);
+        }
+        if ((st.st_mode & S_IWUSR) == 0) {
+            NSString *err = nil;
+            if (!CSSetDirectoryMode(dir, (st.st_mode & 0777) | S_IWUSR, &err) && warnings) {
+                [warnings addObject:[NSString stringWithFormat:@"解锁 %@ 失败：%@", dir.lastPathComponent, err ?: @"unknown"]];
+            }
+        }
+    }
+}
+
+static void CSLockOverlayDirs(NSString *root, NSMutableArray<NSString *> *warnings)
+{
+    for (NSString *dir in CSOverlayLockDirectories(root)) {
+        struct stat st;
+        if (!CSLstat(dir, &st) || !S_ISDIR(st.st_mode)) continue;
+        wq_grant(dir);
+        NSString *err = nil;
+        if (!CSSetDirectoryMode(dir, 0555, &err) && warnings) {
+            [warnings addObject:[NSString stringWithFormat:@"锁定 %@（0555）失败：%@", dir.lastPathComponent, err ?: @"unknown"]];
+        }
+        if (CSLstat(dir, &st)) {
+            if (chflags(dir.fileSystemRepresentation, st.st_flags | UF_IMMUT) != 0 && warnings) {
+                [warnings addObject:[NSString stringWithFormat:@"给 %@ 加 uchg 标记失败（已保留 0555）", dir.lastPathComponent]];
+            }
+        }
+    }
+}
+
+CSOverlayStatus *CSInspectOverlay(NSString *carrierBundlesRoot, NSInteger slot)
+{
+    CSOverlayStatus *status = [CSOverlayStatus new];
+    status.slot = slot;
+    NSString *root = WQCanonicalVarPath(carrierBundlesRoot ?: @"");
+    NSArray<NSString *> *lockDirs = CSOverlayLockDirectories(root);
+    NSInteger lockedCount = 0;
+    NSInteger existingCount = 0;
+    for (NSString *dir in lockDirs) {
+        struct stat dirSt;
+        if (CSLstat(dir, &dirSt) && S_ISDIR(dirSt.st_mode)) {
+            existingCount++;
+            if (((dirSt.st_mode & 0222) == 0) || ((dirSt.st_flags & UF_IMMUT) != 0)) {
+                lockedCount++;
+            }
+        }
+    }
+    status.lockedDirCount = lockedCount;
+    status.totalDirCount = existingCount;
+    status.overlayDirLocked = (lockedCount > 0);
+
+    NSString *resolveErr = nil;
+    NSString *overlayPath = CSResolveActiveOverlayPath(root, slot, &resolveErr);
+    status.overlayPath = overlayPath;
+    if (!overlayPath.length) {
+        status.errorMessage = resolveErr;
+        return status;
+    }
+
+    struct stat st;
+    if (!CSLstat(overlayPath, &st) || !S_ISREG(st.st_mode)) {
+        status.errorMessage = [NSString stringWithFormat:@"Overlay 文件不存在或不是普通文件：%@", overlayPath.lastPathComponent];
+        return status;
+    }
+    status.overlayExists = YES;
+
+    struct stat bakSt;
+    NSString *backupPath = CSOverlayBackupPathForFile(overlayPath);
+    status.hasBackup = CSLstat(backupPath, &bakSt) && S_ISREG(bakSt.st_mode);
+
+    NSDictionary *dict = CSReadPlistDict(overlayPath);
+    if (!dict.count) {
+        status.errorMessage = [NSString stringWithFormat:@"无法读取 Overlay：%@", overlayPath.lastPathComponent];
+        return status;
+    }
+    status.overlayReadable = YES;
+    NSString *cName = [dict[@"CarrierName"] isKindOfClass:NSString.class] ? dict[@"CarrierName"] : nil;
+    status.carrierName = cName.length ? cName : nil;
+    status.allowSAOnWiFi = [dict[@"AllowSAOnWiFiAssociation"] boolValue];
+    status.show5GSA = [dict[@"Show5GStandaloneSwitch"] boolValue];
+    status.enable5GSAByDefault = [dict[@"Enable5GStandaloneByDefault"] boolValue];
+    status.derPriFileName = [dict[@"DerPriFileName"] isKindOfClass:NSString.class] ? dict[@"DerPriFileName"] : nil;
+    status.derPriFileVersion = [dict[@"DerPriFileVersion"] isKindOfClass:NSString.class] ? dict[@"DerPriFileVersion"] : nil;
+    BOOL supportsVoNR = [dict[@"SupportsVoNR"] boolValue];
+    NSDictionary *ims = [dict[@"IMSConfig"] isKindOfClass:NSDictionary.class] ? dict[@"IMSConfig"] : nil;
+    NSDictionary *sms = [ims[@"SMS"] isKindOfClass:NSDictionary.class] ? ims[@"SMS"] : nil;
+    NSDictionary *domains = [sms[@"SupportedDomains"] isKindOfClass:NSDictionary.class] ? sms[@"SupportedDomains"] : nil;
+    BOOL smsNR = [domains[@"NR"] boolValue];
+    status.supportsVoNR = supportsVoNR;
+    status.smsOverNR = smsNR;
+    status.isPatched = status.allowSAOnWiFi && status.show5GSA && status.enable5GSAByDefault &&
+                       supportsVoNR && smsNR &&
+                       [status.derPriFileName isEqualToString:CSNonPublicDerPriRelPath];
+    return status;
+}
+
+CSOverlayOperationResult *CSApplyOverlaySARoaming(NSString *carrierBundlesRoot,
+                                                  NSInteger slot,
+                                                  BOOL lockDirectories)
+{
+    NSString *root = WQCanonicalVarPath(carrierBundlesRoot ?: @"");
+    NSMutableArray<NSString *> *warnings = [NSMutableArray array];
+    CSOverlayOperationResult *res = [CSOverlayOperationResult new];
+    res.warnings = @[];
+
+    CSOverlayStatus *before = CSInspectOverlay(root, slot);
+    if (!before.overlayReadable || !before.overlayPath.length) {
+        res.ok = NO;
+        res.message = before.errorMessage ?: @"无法读取当前卡槽的 Overlay 配置文件";
+        res.status = before;
+        return res;
+    }
+
+    NSString *overlayPath = before.overlayPath;
+    NSString *backupPath = CSOverlayBackupPathForFile(overlayPath);
+    NSData *origBytes = [NSData dataWithContentsOfFile:overlayPath];
+    NSDictionary *origDict = CSReadPlistDict(overlayPath);
+    if (!origBytes.length || !origDict.count) {
+        res.ok = NO;
+        res.message = @"读取原始 Overlay 失败，未做修改";
+        res.status = before;
+        return res;
+    }
+
+    CSUnlockOverlayDirs(root, warnings);
+
+    // Keep the very first pristine backup so repeated applies never clobber it.
+    struct stat bakSt;
+    if (!CSLstat(backupPath, &bakSt)) {
+        NSString *bakErr = nil;
+        if (!CSWriteFileAtomicallyOrInPlace(backupPath, origBytes, &bakErr)) {
+            res.ok = NO;
+            res.message = [NSString stringWithFormat:@"备份原 Overlay 失败：%@", bakErr ?: @"未知错误"];
+            res.status = CSInspectOverlay(root, slot);
+            res.warnings = warnings.copy;
+            return res;
+        }
+    }
+
+    NSDictionary *patchFields = @{
+        @"Show5GSwitch": @YES,
+        @"Show5GStandaloneSwitch": @YES,
+        @"Enable5GStandaloneByDefault": @YES,
+        @"AllowSAOnWiFiAssociation": @YES,
+        @"SupportsVoNR": @YES,
+        @"ShowVoNRSwitch": @YES,
+        @"DerPriFileName": CSNonPublicDerPriRelPath,
+        @"DerPriFileVersion": CSNonPublicDerPriVersion,
+    };
+    NSMutableDictionary *merged = [origDict mutableCopy];
+    [merged addEntriesFromDictionary:patchFields];
+
+    // Deep-merge IMSConfig to enable VoNR + SMS over NR while preserving all existing IMS/VoLTE keys.
+    NSMutableDictionary *ims = [merged[@"IMSConfig"] isKindOfClass:NSDictionary.class]
+        ? [merged[@"IMSConfig"] mutableCopy] : [NSMutableDictionary dictionary];
+    NSMutableDictionary *voice = [ims[@"Voice"] isKindOfClass:NSDictionary.class]
+        ? [ims[@"Voice"] mutableCopy] : [NSMutableDictionary dictionary];
+    voice[@"EnableVoNRByDefault"] = @YES;
+    ims[@"Voice"] = voice;
+
+    NSMutableDictionary *sms = [ims[@"SMS"] isKindOfClass:NSDictionary.class]
+        ? [ims[@"SMS"] mutableCopy] : [NSMutableDictionary dictionary];
+    NSMutableDictionary *domains = [sms[@"SupportedDomains"] isKindOfClass:NSDictionary.class]
+        ? [sms[@"SupportedDomains"] mutableCopy] : [NSMutableDictionary dictionary];
+    domains[@"NR"] = @YES;
+    sms[@"SupportedDomains"] = domains;
+    ims[@"SMS"] = sms;
+    merged[@"IMSConfig"] = ims;
+
+    NSError *serErr = nil;
+    NSData *xmlData = [NSPropertyListSerialization dataWithPropertyList:merged
+                                                                 format:NSPropertyListXMLFormat_v1_0
+                                                                options:0
+                                                                  error:&serErr];
+    if (!xmlData.length) {
+        res.ok = NO;
+        res.message = [NSString stringWithFormat:@"序列化 Overlay 失败：%@", serErr.localizedDescription ?: @"未知错误"];
+        res.status = CSInspectOverlay(root, slot);
+        res.warnings = warnings.copy;
+        return res;
+    }
+
+    NSString *writeErr = nil;
+    if (!CSWriteFileAtomicallyOrInPlace(overlayPath, xmlData, &writeErr)) {
+        res.ok = NO;
+        res.message = [NSString stringWithFormat:@"写入 Overlay 失败：%@", writeErr ?: @"未知错误"];
+        res.status = CSInspectOverlay(root, slot);
+        res.warnings = warnings.copy;
+        return res;
+    }
+
+    // Strict post-write verification: target keys + IMSConfig VoNR/SMS-NR match AND other keys untouched.
+    NSDictionary *verifyDict = CSReadPlistDict(overlayPath);
+    BOOL verified = (verifyDict != nil);
+    for (NSString *k in patchFields) {
+        if (![verifyDict[k] isEqual:patchFields[k]]) { verified = NO; break; }
+    }
+    if (verified) {
+        NSDictionary *vIms = [verifyDict[@"IMSConfig"] isKindOfClass:NSDictionary.class] ? verifyDict[@"IMSConfig"] : nil;
+        NSDictionary *vVoice = [vIms[@"Voice"] isKindOfClass:NSDictionary.class] ? vIms[@"Voice"] : nil;
+        NSDictionary *vSms = [vIms[@"SMS"] isKindOfClass:NSDictionary.class] ? vIms[@"SMS"] : nil;
+        NSDictionary *vDomains = [vSms[@"SupportedDomains"] isKindOfClass:NSDictionary.class] ? vSms[@"SupportedDomains"] : nil;
+        if (![vVoice[@"EnableVoNRByDefault"] boolValue] || ![vDomains[@"NR"] boolValue]) {
+            verified = NO;
+        }
+    }
+    if (verified) {
+        for (NSString *k in origDict) {
+            if (patchFields[k] != nil || [k isEqualToString:@"IMSConfig"]) continue;
+            if (![verifyDict[k] isEqual:origDict[k]]) { verified = NO; break; }
+        }
+    }
+    if (!verified) {
+        // Automatic rollback to original bytes.
+        NSString *rbErr = nil;
+        CSWriteFileAtomicallyOrInPlace(overlayPath, origBytes, &rbErr);
+        res.ok = NO;
+        res.message = @"写后校验未通过，已自动回滚原 Overlay 配置";
+        res.status = CSInspectOverlay(root, slot);
+        res.warnings = warnings.copy;
+        return res;
+    }
+
+    if (lockDirectories) {
+        CSLockOverlayDirs(root, warnings);
+    }
+
+    res.ok = YES;
+    res.message = [NSString stringWithFormat:@"已为卡%ld写入 Overlay 5G SA 漫游增强（保留原卡 VoLTE/APN，开启 SA on Wi-Fi，挂载 NonPublic 官方 PRI）。请手动关机再开机生效。", (long)slot];
+    res.status = CSInspectOverlay(root, slot);
+    res.warnings = warnings.copy;
+    return res;
+}
+
+CSOverlayOperationResult *CSRestoreOverlayBackup(NSString *carrierBundlesRoot, NSInteger slot)
+{
+    NSString *root = WQCanonicalVarPath(carrierBundlesRoot ?: @"");
+    NSMutableArray<NSString *> *warnings = [NSMutableArray array];
+    CSOverlayOperationResult *res = [CSOverlayOperationResult new];
+    res.warnings = @[];
+
+    CSOverlayStatus *before = CSInspectOverlay(root, slot);
+    if (!before.overlayPath.length) {
+        res.ok = NO;
+        res.message = before.errorMessage ?: @"未找到当前卡槽的 Overlay 文件";
+        res.status = before;
+        return res;
+    }
+
+    NSString *overlayPath = before.overlayPath;
+    NSString *backupPath = CSOverlayBackupPathForFile(overlayPath);
+    CSUnlockOverlayDirs(root, warnings);
+
+    NSData *bakBytes = [NSData dataWithContentsOfFile:backupPath];
+    if (!bakBytes.length) {
+        res.ok = NO;
+        res.message = @"未找到 Overlay 原始备份文件";
+        res.status = CSInspectOverlay(root, slot);
+        res.warnings = warnings.copy;
+        return res;
+    }
+
+    NSString *writeErr = nil;
+    if (!CSWriteFileAtomicallyOrInPlace(overlayPath, bakBytes, &writeErr)) {
+        res.ok = NO;
+        res.message = [NSString stringWithFormat:@"恢复原 Overlay 失败：%@", writeErr ?: @"未知错误"];
+        res.status = CSInspectOverlay(root, slot);
+        res.warnings = warnings.copy;
+        return res;
+    }
+
+    struct stat bakSt;
+    if (CSLstat(backupPath, &bakSt) && (bakSt.st_flags & UF_IMMUT) != 0) {
+        chflags(backupPath.fileSystemRepresentation, bakSt.st_flags & ~UF_IMMUT);
+    }
+    CSUnlinkIfPresent(backupPath);
+
+    res.ok = YES;
+    res.message = [NSString stringWithFormat:@"已恢复卡%ld的原始 Overlay 并解锁目录。请重启 iPhone 生效。", (long)slot];
+    res.status = CSInspectOverlay(root, slot);
+    res.warnings = warnings.copy;
+    return res;
+}
+
+CSOverlayOperationResult *CSSetCarrierDirsLocked(NSString *carrierBundlesRoot,
+                                                 BOOL locked,
+                                                 NSInteger slot)
+{
+    NSString *root = WQCanonicalVarPath(carrierBundlesRoot ?: @"");
+    NSMutableArray<NSString *> *warnings = [NSMutableArray array];
+    if (locked) {
+        CSLockOverlayDirs(root, warnings);
+    } else {
+        CSUnlockOverlayDirs(root, warnings);
+    }
+
+    CSOverlayStatus *after = CSInspectOverlay(root, (slot == 2) ? 2 : 1);
+    BOOL ok = locked ? (after.lockedDirCount == after.totalDirCount && after.totalDirCount > 0)
+                     : (after.lockedDirCount == 0);
+    CSOverlayOperationResult *res = [CSOverlayOperationResult new];
+    res.ok = ok;
+    res.status = after;
+    res.warnings = warnings.copy;
+    if (ok) {
+        res.message = locked
+            ? [NSString stringWithFormat:@"已锁定全部 %ld 个运营商目录（0555 + uchg）", (long)after.totalDirCount]
+            : @"已解锁全部运营商目录（0755），现在可以正常切换 eSIM 或更新配置";
+    } else {
+        res.message = locked ? @"部分目录未能完全锁定" : @"部分目录未能完全解锁";
+    }
+    return res;
 }

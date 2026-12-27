@@ -35,7 +35,7 @@ final class CarrierSwitchUITests: XCTestCase {
         alert.buttons["备份并切换"].tap()
 
         XCTAssertTrue(app.staticTexts["切换完成"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.staticTexts["中国移动 · 46000"].exists)
+        XCTAssertTrue(app.staticTexts["CMCC · 46002"].exists)
         XCTAssertTrue(app.staticTexts["CMHK · 45412"].exists)
 
         app.buttons["完成"].tap()
@@ -51,7 +51,7 @@ final class CarrierSwitchUITests: XCTestCase {
         XCTAssertTrue(app.buttons["slot-1"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["slot-2"].exists)
         XCTAssertTrue(app.buttons["target-cmhk"].exists)
-        XCTAssertTrue(app.buttons["target-ctm"].exists)
+        XCTAssertTrue(app.buttons["target-cmcc"].exists)
 
         app.buttons["slot-2"].tap()
         XCTAssertTrue(app.staticTexts["卡2 · 当前指向"].waitForExistence(timeout: 3))
@@ -81,7 +81,7 @@ final class CarrierSwitchUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["切换完成"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["CMHK · 45412"].exists)
-        XCTAssertTrue(app.staticTexts["CTM · 45501"].exists)
+        XCTAssertTrue(app.staticTexts["CMCC · 46002"].exists)
 
         app.buttons["完成"].tap()
         XCTAssertTrue(app.buttons["switch-button"].waitForExistence(timeout: 3))
@@ -93,7 +93,7 @@ final class CarrierSwitchUITests: XCTestCase {
         app.launchArguments = ["--demo-ready", "--demo-auto-data-slot2"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["当前蜂窝数据卡：卡2 · CTM（自动识别）"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["当前蜂窝数据卡：卡2 · CMCC（自动识别）"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["卡2 · 当前指向"].exists)
         XCTAssertTrue(app.buttons["slot-2"].isSelected)
 

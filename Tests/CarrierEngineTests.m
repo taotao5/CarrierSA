@@ -75,7 +75,7 @@ static CSTestWorkspace CSCreateWorkspace(NSString *name)
     CSMakeDirectory(w.links);
     chmod(w.links.fileSystemRepresentation, 0755);
     w.original = [w.root stringByAppendingPathComponent:@"45412"];
-    w.cmcc = [w.root stringByAppendingPathComponent:@"46000"];
+    w.cmcc = [w.root stringByAppendingPathComponent:@"46002"];
     w.nonPublic = [w.root stringByAppendingPathComponent:@"NonPublicNetwork.bundle"];
     CSMakeDirectory(w.original);
     CSMakeDirectory(w.cmcc);
@@ -372,7 +372,7 @@ static void CSTestUnverifiableTargetAllowsSwitch(void)
     CSMakeSymlink(w.original, link1);
     NSString *protectedDir = [w.root stringByAppendingPathComponent:@"protected"];
     CSMakeDirectory(protectedDir);
-    NSString *hiddenTarget = [protectedDir stringByAppendingPathComponent:@"46000"];
+    NSString *hiddenTarget = [protectedDir stringByAppendingPathComponent:@"46002"];
     CSMakeDirectory(hiddenTarget);
     chmod(protectedDir.fileSystemRepresentation, 0);
     errno = 0;
@@ -528,7 +528,7 @@ static void CSTestDeleteBackups(void)
     NSSet *all = [NSSet setWithArray:@[oldSwitch, oldRestore, manual, newest]];
     NSArray<NSArray<NSString *> *> *rejected = @[
         @[], @[oldSwitch, slot2], @[oldSwitch, regular], @[CSCarrier1LinkName],
-        @[@"../46000"], @[oldSwitch, @"Carrier1Bundle.bundle.carrierswitch-nope.bak"],
+        @[@"../46002"], @[oldSwitch, @"Carrier1Bundle.bundle.carrierswitch-nope.bak"],
     ];
     for (NSArray<NSString *> *names in rejected) {
         CHECK(!CSDeleteBackups(w.links, CSCarrier1LinkName, names).ok, "delete: invalid selection rejected");
@@ -569,6 +569,83 @@ static void CSTestDeleteBackups(void)
     CSRemoveWorkspace(w);
 }
 
+static void CSTestOverlaySARoamingPatchAndRestore(void)
+{
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                      [NSString stringWithFormat:@"CarrierSwitchTests-overlay-%@", NSUUID.UUID.UUIDString]];
+    NSString *links = [root stringByAppendingPathComponent:@"BundleLinks"];
+    NSString *prefs = [root stringByAppendingPathComponent:@"Library/Preferences"];
+    NSString *overlayDir = [root stringByAppendingPathComponent:@"Overlay"];
+    CSMakeDirectory(links);
+    CSMakeDirectory(prefs);
+    CSMakeDirectory(overlayDir);
+
+    NSString *ovFile = [overlayDir stringByAppendingPathComponent:@"device+carrier+45412+V53+74.0.2.plist"];
+    NSDictionary *orig = @{
+        @"CarrierName": @"CMHK",
+        @"SupportsImsCapability": @YES,
+        @"IMSConfig": @{ @"Voice": @{ @"EnableVolteByDefault": @YES } },
+        @"AllowEDGEEditing": @YES,
+    };
+    NSData *origData = [NSPropertyListSerialization dataWithPropertyList:orig
+                                                                  format:NSPropertyListXMLFormat_v1_0
+                                                                 options:0
+                                                                   error:nil];
+    [origData writeToFile:ovFile atomically:YES];
+    NSString *carrierLink = [prefs stringByAppendingPathComponent:@"com.apple.carrier_1.plist"];
+    CSMakeSymlink(@"../../Overlay/device+carrier+45412+V53+74.0.2.plist", carrierLink);
+
+    CSOverlayStatus *before = CSInspectOverlay(root, 1);
+    CHECK(before.overlayReadable, "overlay: readable before patch");
+    CHECK(!before.isPatched, "overlay: not patched initially");
+    CHECK(!before.hasBackup, "overlay: no backup initially");
+
+    CSOverlayOperationResult *applied = CSApplyOverlaySARoaming(root, 1, YES);
+    CHECK(applied.ok, "overlay: apply succeeds");
+    CHECK(applied.status.isPatched, "overlay: status shows patched");
+    CHECK(applied.status.allowSAOnWiFi, "overlay: AllowSAOnWiFiAssociation enabled");
+    CHECK(applied.status.show5GSA, "overlay: Show5GStandaloneSwitch enabled");
+    CHECK(applied.status.enable5GSAByDefault, "overlay: Enable5GStandaloneByDefault enabled");
+    CHECK([applied.status.derPriFileName isEqualToString:CSNonPublicDerPriRelPath], "overlay: DerPriFileName points to NonPublic");
+    CHECK([applied.status.derPriFileVersion isEqualToString:CSNonPublicDerPriVersion], "overlay: DerPriFileVersion matches");
+    CHECK(applied.status.hasBackup, "overlay: original backup created");
+    CHECK(applied.status.overlayDirLocked, "overlay: Overlay directory locked");
+    CHECK(applied.status.lockedDirCount == 4 && applied.status.totalDirCount == 4, "overlay: all 4 dirs locked");
+    CHECK([applied.status.carrierName isEqualToString:@"CMHK"], "overlay: carrierName read from plist");
+
+    // Verify 4-dir master unlock/lock works without touching the Overlay patch.
+    CSOverlayOperationResult *unlocked = CSSetCarrierDirsLocked(root, NO, 1);
+    CHECK(unlocked.ok, "overlay: 4-dir unlock succeeds");
+    CHECK(!unlocked.status.overlayDirLocked && unlocked.status.lockedDirCount == 0, "overlay: all 4 dirs unlocked");
+    CHECK(unlocked.status.isPatched, "overlay: patch remains intact after unlock");
+
+    CSOverlayOperationResult *relocked = CSSetCarrierDirsLocked(root, YES, 1);
+    CHECK(relocked.ok, "overlay: 4-dir re-lock succeeds");
+    CHECK(relocked.status.overlayDirLocked && relocked.status.lockedDirCount == 4, "overlay: all 4 dirs re-locked");
+
+    // Verify original IMSConfig & CarrierName are preserved intact AND VoNR / SMS-NR were merged.
+    NSDictionary *patchedDict = [NSDictionary dictionaryWithContentsOfFile:ovFile];
+    CHECK([patchedDict[@"CarrierName"] isEqualToString:@"CMHK"], "overlay: CarrierName preserved");
+    CHECK([patchedDict[@"SupportsImsCapability"] boolValue] == YES, "overlay: IMS capability preserved");
+    CHECK([patchedDict[@"IMSConfig"][@"Voice"][@"EnableVolteByDefault"] boolValue] == YES, "overlay: VoLTE preserved");
+    CHECK([patchedDict[@"SupportsVoNR"] boolValue] == YES, "overlay: SupportsVoNR enabled");
+    CHECK([patchedDict[@"ShowVoNRSwitch"] boolValue] == YES, "overlay: ShowVoNRSwitch enabled");
+    CHECK([patchedDict[@"IMSConfig"][@"Voice"][@"EnableVoNRByDefault"] boolValue] == YES, "overlay: EnableVoNRByDefault enabled");
+    CHECK([patchedDict[@"IMSConfig"][@"SMS"][@"SupportedDomains"][@"NR"] boolValue] == YES, "overlay: SMS over NR enabled");
+
+    // Restore original Overlay and confirm unlock + cleanup.
+    CSOverlayOperationResult *restored = CSRestoreOverlayBackup(root, 1);
+    CHECK(restored.ok, "overlay: restore succeeds");
+    CHECK(!restored.status.isPatched, "overlay: no longer patched after restore");
+    CHECK(!restored.status.hasBackup, "overlay: backup removed after restore");
+    CHECK(!restored.status.overlayDirLocked, "overlay: Overlay directory unlocked after restore");
+
+    NSData *restoredData = [NSData dataWithContentsOfFile:ovFile];
+    CHECK([restoredData isEqualToData:origData], "overlay: restored bytes match original exactly");
+
+    [NSFileManager.defaultManager removeItemAtPath:root error:nil];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -586,6 +663,7 @@ int main(void)
         CSTestManualLockToggle();
         CSTestOnlyNewestAutomaticBackupIsKept();
         CSTestDeleteBackups();
+        CSTestOverlaySARoamingPatchAndRestore();
     }
     if (failures) {
         fprintf(stderr, "\n%d of %d checks failed\n", failures, checks);

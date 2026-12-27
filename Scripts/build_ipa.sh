@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build arm64 IPAs without an Apple developer certificate:
-#   dist/CarrierSwitch.ipa               App Group = worse_query + hotd0g fallback
-#   dist/CarrierSwitch-hotd0g-only.ipa    no App Group, hotd0g fallback only
-#   dist/CarrierSwitch-trollstore.tipa    no-sandbox direct file access (TrollStore)
+#   dist/CarrierSA.ipa               App Group = worse_query + hotd0g fallback
+#   dist/CarrierSA-hotd0g-only.ipa    no App Group, hotd0g fallback only
+#   dist/CarrierSA-trollstore.tipa    no-sandbox direct file access (TrollStore)
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -11,7 +11,7 @@ cd "$ROOT"
 DIST="$ROOT/dist"
 DERIVED="$ROOT/.build/DerivedData"
 LOG="$ROOT/.build/build-release.log"
-APP="$DERIVED/Build/Products/Release-iphoneos/CarrierSwitch.app"
+APP="$DERIVED/Build/Products/Release-iphoneos/CarrierSA.app"
 
 # Stage in the system temporary directory. The workspace may be backed by a
 # File Provider that re-adds FinderInfo xattrs to app copies, which codesign
@@ -42,16 +42,16 @@ if ! xcodebuild \
 fi
 grep -E 'BUILD SUCCEEDED|\*\* BUILD SUCCEEDED' "$LOG" | tail -1
 
-[[ -x "$APP/CarrierSwitch" ]] || { echo "Missing app executable" >&2; exit 1; }
+[[ -x "$APP/CarrierSA" ]] || { echo "Missing app executable" >&2; exit 1; }
 
 for variant in standard hotdog trollstore; do
     mkdir -p "$STAGE/$variant/Payload"
     cp -R "$APP" "$STAGE/$variant/Payload/"
 done
 
-STD_APP="$STAGE/standard/Payload/CarrierSwitch.app"
-HD_APP="$STAGE/hotdog/Payload/CarrierSwitch.app"
-TS_APP="$STAGE/trollstore/Payload/CarrierSwitch.app"
+STD_APP="$STAGE/standard/Payload/CarrierSA.app"
+HD_APP="$STAGE/hotdog/Payload/CarrierSA.app"
+TS_APP="$STAGE/trollstore/Payload/CarrierSA.app"
 
 # The workspace can be backed by a File Provider. Copies made from it may
 # carry com.apple.FinderInfo / provenance xattrs, which codesign rejects as
@@ -102,47 +102,47 @@ STD_ENTS=$(entitlements_of "$STD_APP")
 HD_ENTS=$(entitlements_of "$HD_APP")
 TS_ENTS=$(entitlements_of "$TS_APP")
 grep -q 'com.apple.security.application-groups' <<<"$STD_ENTS"
-grep -q 'group.com.aaron.carrierswitch' <<<"$STD_ENTS"
+grep -q 'group.com.taotao.carriersa' <<<"$STD_ENTS"
 ! grep -q 'com.apple.private.security.no-sandbox' <<<"$STD_ENTS"
 ! grep -q 'com.apple.security.application-groups' <<<"$HD_ENTS"
 grep -q 'com.apple.private.security.no-sandbox' <<<"$TS_ENTS"
 grep -q 'platform-application' <<<"$TS_ENTS"
-grep -q 'CSWITCH000.com.aaron.carrierswitch' <<<"$TS_ENTS"
+grep -q 'CARRIERSA0.com.taotao.carriersa' <<<"$TS_ENTS"
 
-rm -f "$DIST/CarrierSwitch.ipa" \
-      "$DIST/CarrierSwitch-hotd0g-only.ipa" \
-      "$DIST/CarrierSwitch-trollstore.tipa"
-(cd "$STAGE/standard" && zip -qry -X "$DIST/CarrierSwitch.ipa" Payload)
-(cd "$STAGE/hotdog" && zip -qry -X "$DIST/CarrierSwitch-hotd0g-only.ipa" Payload)
-(cd "$STAGE/trollstore" && zip -qry -X "$DIST/CarrierSwitch-trollstore.tipa" Payload)
+rm -f "$DIST/CarrierSA.ipa" \
+      "$DIST/CarrierSA-hotd0g-only.ipa" \
+      "$DIST/CarrierSA-trollstore.tipa"
+(cd "$STAGE/standard" && zip -qry -X "$DIST/CarrierSA.ipa" Payload)
+(cd "$STAGE/hotdog" && zip -qry -X "$DIST/CarrierSA-hotd0g-only.ipa" Payload)
+(cd "$STAGE/trollstore" && zip -qry -X "$DIST/CarrierSA-trollstore.tipa" Payload)
 
 # Validate the archives themselves, not only the staging folders.
-for ipa in "$DIST/CarrierSwitch.ipa" \
-           "$DIST/CarrierSwitch-hotd0g-only.ipa" \
-           "$DIST/CarrierSwitch-trollstore.tipa"; do
+for ipa in "$DIST/CarrierSA.ipa" \
+           "$DIST/CarrierSA-hotd0g-only.ipa" \
+           "$DIST/CarrierSA-trollstore.tipa"; do
     unzip -tqq "$ipa"
 done
 
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
 build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
 {
-    echo "CarrierSwitch $version ($build)"
-    echo "Bundle ID: com.aaron.carrierswitch"
+    echo "CarrierSA $version ($build)"
+    echo "Bundle ID: com.taotao.carriersa"
     echo "Built: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     echo "Minimum iOS: $(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")"
     echo "Architecture: arm64"
     echo
-    echo "CarrierSwitch.ipa: App Group (worse_query first, hotd0g fallback)"
-    echo "CarrierSwitch-hotd0g-only.ipa: no App Group (hotd0g only)"
-    echo "CarrierSwitch-trollstore.tipa: no-sandbox direct access"
+    echo "CarrierSA.ipa: App Group (worse_query first, hotd0g fallback)"
+    echo "CarrierSA-hotd0g-only.ipa: no App Group (hotd0g only)"
+    echo "CarrierSA-trollstore.tipa: no-sandbox direct access"
     echo
-    (cd "$ROOT" && shasum -a 256 dist/CarrierSwitch.ipa dist/CarrierSwitch-hotd0g-only.ipa dist/CarrierSwitch-trollstore.tipa)
+    (cd "$ROOT" && shasum -a 256 dist/CarrierSA.ipa dist/CarrierSA-hotd0g-only.ipa dist/CarrierSA-trollstore.tipa)
 } > "$DIST/BUILD-INFO.txt"
 
 echo
 echo "Done:"
-ls -lh "$DIST/CarrierSwitch.ipa" \
-       "$DIST/CarrierSwitch-hotd0g-only.ipa" \
-       "$DIST/CarrierSwitch-trollstore.tipa"
+ls -lh "$DIST/CarrierSA.ipa" \
+       "$DIST/CarrierSA-hotd0g-only.ipa" \
+       "$DIST/CarrierSA-trollstore.tipa"
 echo
 cat "$DIST/BUILD-INFO.txt"

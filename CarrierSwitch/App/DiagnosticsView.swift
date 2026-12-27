@@ -51,16 +51,17 @@ struct DiagnosticsView: View {
 
                 if let status = model.status {
                     infoRow("文件访问", value: status.accessReady ? "已就绪" : "未就绪", tint: status.accessReady ? .csGreen : .csOrange)
-                    infoRow("所选卡槽", value: "\(model.selectedSlot.title) · \(model.selectedSlot.linkName)")
+                    infoRow("所选卡槽", value: "\(model.selectedSlot.title) · \(model.overlayDisplayName(for: model.selectedSlot))")
                     infoRow("自动识别", value: model.autoDetectionMessage)
                     if !model.autoDetectionDetail.isEmpty {
                         infoRow("识别依据", value: model.autoDetectionDetail, monospaced: true)
                     }
-                    infoRow("目录权限", value: "\(status.directoryModeString) · \(status.directoryMode & 0o222 == 0 ? "已锁定" : "可写")")
-                    infoRow("符号链接", value: linkKindText(status.linkKind))
-                    infoRow("当前指向", value: targetText(model.currentDescriptor))
-                    infoRow("目标路径", value: status.linkTargetExists ? (status.linkTargetIsDirectory ? "可读取（文件夹）" : "可读取") : "App 内无法验证")
-                    infoRow("备份数量", value: "\(status.backups.count)")
+                    infoRow("目录锁状态", value: model.carrierDirsLockDetail)
+                    if let ov = model.overlayStatus {
+                        infoRow("Overlay", value: (ov.overlayPath as NSString?)?.lastPathComponent ?? "未检测到", monospaced: true)
+                        infoRow("增强状态", value: ov.isPatched ? "已生效（SA + SA on Wi-Fi + VoNR + NPN PRI）" : "未增强", tint: ov.isPatched ? .csGreen : .csMuted)
+                        infoRow("原始备份", value: ov.hasBackup ? "已备份（.carrierswitch-orig.bak）" : "无")
+                    }
                     infoRow("worse_query", value: status.worseQueryAvailable ? "可用" : "不可用", tint: status.worseQueryAvailable ? .csGreen : .csMuted)
                     infoRow("App Group", value: status.appGroupIdentifier ?? "未提供", monospaced: true)
                     infoRow("hotd0g", value: status.hotdogStatus, monospaced: true)
@@ -169,20 +170,6 @@ struct DiagnosticsView: View {
                 .textSelection(.enabled)
             Spacer(minLength: 0)
         }
-    }
-
-    private func linkKindText(_ kind: CSLinkKind) -> String {
-        switch kind {
-        case .missing: return "不存在"
-        case .symbolicLink: return "符号链接"
-        case .directory: return "文件夹（不是链接）"
-        case .regularFile: return "普通文件（不是链接）"
-        default: return "其他"
-        }
-    }
-
-    private func targetText(_ descriptor: CarrierDescriptor) -> String {
-        descriptor.code == "未检测" ? "未检测" : "\(descriptor.fullName) · \(descriptor.code)"
     }
 
     private func carrierStateText(_ state: Int) -> String {
