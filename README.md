@@ -13,6 +13,12 @@
 - **4 目录防回写保护（`0555 + uchg`）与一键临时解锁**（方便随时切换 eSIM）
 - **自动备份原 Overlay 与一键无损恢复**
 
+## 界面预览
+
+<p align="center">
+  <img src="Docs/carriersa-home.jpg" width="300" alt="CarrierSA">
+</p>
+
 ---
 
 ## 原理简述
