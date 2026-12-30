@@ -39,6 +39,7 @@ final class CarrierSwitchModel: ObservableObject {
     @Published private(set) var autoDetectionMessage = "正在识别当前蜂窝数据卡…"
     @Published private(set) var autoDetectionDetail = ""
     @Published var lockAfterSwitch = true
+    @Published var customCarrierName = ""
     @Published var alert: ModelAlert?
     @Published var showDiagnostics = false
     @Published var showFolderPicker = false
@@ -166,6 +167,7 @@ final class CarrierSwitchModel: ObservableObject {
         selectedSlot = slot
         status = statusBySlot[slot.rawValue]
         overlayStatus = overlayStatusBySlot[slot.rawValue]
+        customCarrierName = overlayStatus?.customCarrierName ?? ""
         if !isDemoMode { defaults.set(slot.rawValue, forKey: DefaultsKey.selectedSlot) }
     }
 
@@ -184,8 +186,11 @@ final class CarrierSwitchModel: ObservableObject {
         refresh()
     }
 
-    func refresh() {
-        if isDemoMode || isRefreshing || isWorking { return }
+    func refresh(completion: (() -> Void)? = nil) {
+        if isDemoMode || isRefreshing || isWorking {
+            completion?()
+            return
+        }
         isRefreshing = true
         let path = directory
         let generation = writeGeneration
@@ -196,18 +201,34 @@ final class CarrierSwitchModel: ObservableObject {
             let ov2 = CSInspectOverlay(CSCarrierBundlesRootPath, 2)
             let telephony = CSDetectActiveDataSlot()
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self else {
+                    completion?()
+                    return
+                }
                 self.isRefreshing = false
                 guard generation == self.writeGeneration else {
-                    self.refresh()
+                    self.refresh(completion: completion)
                     return
                 }
                 self.statusBySlot = [1: first, 2: second]
                 self.status = self.statusBySlot[self.selectedSlot.rawValue] ?? first
                 self.overlayStatusBySlot = [1: ov1, 2: ov2]
                 self.overlayStatus = self.overlayStatusBySlot[self.selectedSlot.rawValue]
+                if self.customCarrierName.isEmpty, let existing = self.overlayStatus?.customCarrierName, !existing.isEmpty {
+                    self.customCarrierName = existing
+                }
                 self.applyTelephonyDetection(telephony)
                 self.persistDiagnostics()
+                completion?()
+            }
+        }
+    }
+
+    @MainActor
+    func refreshAsync() async {
+        await withCheckedContinuation { continuation in
+            refresh {
+                continuation.resume()
             }
         }
     }
@@ -268,14 +289,22 @@ final class CarrierSwitchModel: ObservableObject {
 
     // MARK: - Overlay 5G SA Roaming Patch
 
-    func applyOverlaySARoaming() {
+    func applyOverlaySARoaming(for targetSlot: CarrierSlot? = nil) {
         guard !isWorking else { return }
-        let slot = selectedSlot
+        let slot = targetSlot ?? selectedSlot
+        if slot != selectedSlot { setSelectedSlot(slot) }
         let lock = lockAfterSwitch
+        let existingCustom = overlayStatusBySlot[slot.rawValue]?.customCarrierName?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         isWorking = true
         writeGeneration += 1
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = CSApplyOverlaySARoaming(CSCarrierBundlesRootPath, slot.rawValue, lock)
+            let result = CSApplyOverlaySARoamingWithName(
+                CSCarrierBundlesRootPath,
+                slot.rawValue,
+                lock,
+                existingCustom.isEmpty ? nil : existingCustom
+            )
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isWorking = false
@@ -287,16 +316,126 @@ final class CarrierSwitchModel: ObservableObject {
                 if !result.warnings.isEmpty {
                     detail += "\n\n注意：\n" + result.warnings.joined(separator: "\n")
                 }
-                self.alert = ModelAlert(title: result.ok ? "Overlay 增强已写入" : "Overlay 写入失败", message: detail)
+                self.alert = ModelAlert(title: result.ok ? "5G SA 增强已写入" : "写入失败", message: detail)
                 self.persistDiagnostics()
                 self.refresh()
             }
         }
     }
 
-    func restoreOverlayBackup() {
+    func saveCustomCarrierName(_ name: String? = nil, for targetSlot: CarrierSlot? = nil) {
         guard !isWorking else { return }
-        let slot = selectedSlot
+        let slot = targetSlot ?? selectedSlot
+        if slot != selectedSlot { setSelectedSlot(slot) }
+        let lock = lockAfterSwitch
+        let rawName = name ?? customCarrierName
+        let customName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        isWorking = true
+        writeGeneration += 1
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = CSSetOverlayCustomCarrierName(
+                CSCarrierBundlesRootPath,
+                slot.rawValue,
+                customName.isEmpty ? nil : customName,
+                lock
+            )
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isWorking = false
+                if let nextOv = result.status {
+                    self.overlayStatusBySlot[slot.rawValue] = nextOv
+                    if self.selectedSlot == slot {
+                        self.overlayStatus = nextOv
+                        self.customCarrierName = nextOv.customCarrierName ?? ""
+                    }
+                }
+                var detail = result.message
+                if !result.warnings.isEmpty {
+                    detail += "\n\n注意：\n" + result.warnings.joined(separator: "\n")
+                }
+                self.alert = ModelAlert(
+                    title: result.ok ? (customName.isEmpty ? "信号名称已还原" : "信号名称已保存") : "修改信号名称失败",
+                    message: detail
+                )
+                self.persistDiagnostics()
+                self.refresh()
+            }
+        }
+    }
+
+    func saveCarrierCustomization(name: String,
+                                  nameChanged: Bool,
+                                  indicator: String?,
+                                  indicatorChanged: Bool,
+                                  for targetSlot: CarrierSlot) {
+        guard !isWorking else { return }
+        guard nameChanged || indicatorChanged else { return }
+        if targetSlot != selectedSlot { setSelectedSlot(targetSlot) }
+        let lock = lockAfterSwitch
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedInd = (indicator ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        isWorking = true
+        writeGeneration += 1
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var messages: [String] = []
+            var warnings: [String] = []
+            var allOK = true
+            var latestStatus: CSOverlayStatus?
+
+            if nameChanged {
+                let r = CSSetOverlayCustomCarrierName(
+                    CSCarrierBundlesRootPath,
+                    targetSlot.rawValue,
+                    trimmedName.isEmpty ? nil : trimmedName,
+                    indicatorChanged ? false : lock
+                )
+                allOK = allOK && r.ok
+                latestStatus = r.status ?? latestStatus
+                messages.append(r.message)
+                warnings.append(contentsOf: r.warnings)
+            }
+            if indicatorChanged && allOK {
+                let r = CSSetOverlay5GIndicator(
+                    CSCarrierBundlesRootPath,
+                    targetSlot.rawValue,
+                    trimmedInd.isEmpty ? nil : trimmedInd,
+                    lock
+                )
+                allOK = allOK && r.ok
+                latestStatus = r.status ?? latestStatus
+                messages.append(r.message)
+                warnings.append(contentsOf: r.warnings)
+            }
+
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isWorking = false
+                if let nextOv = latestStatus {
+                    self.overlayStatusBySlot[targetSlot.rawValue] = nextOv
+                    if self.selectedSlot == targetSlot {
+                        self.overlayStatus = nextOv
+                        self.customCarrierName = nextOv.customCarrierName ?? ""
+                    }
+                }
+                var detail = messages.joined(separator: "\n")
+                if !warnings.isEmpty {
+                    detail += "\n\n注意：\n" + warnings.joined(separator: "\n")
+                }
+                self.alert = ModelAlert(
+                    title: allOK ? "自定义配置已保存" : "保存失败",
+                    message: detail
+                )
+                self.persistDiagnostics()
+                self.refresh()
+            }
+        }
+    }
+
+    func restoreOverlayBackup(for targetSlot: CarrierSlot? = nil) {
+        guard !isWorking else { return }
+        let slot = targetSlot ?? selectedSlot
+        if slot != selectedSlot { setSelectedSlot(slot) }
         isWorking = true
         writeGeneration += 1
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -312,7 +451,7 @@ final class CarrierSwitchModel: ObservableObject {
                 if !result.warnings.isEmpty {
                     detail += "\n\n注意：\n" + result.warnings.joined(separator: "\n")
                 }
-                self.alert = ModelAlert(title: result.ok ? "已恢复原 Overlay" : "恢复原 Overlay 失败", message: detail)
+                self.alert = ModelAlert(title: result.ok ? "已恢复原始配置" : "恢复配置失败", message: detail)
                 self.persistDiagnostics()
                 self.refresh()
             }
@@ -333,7 +472,7 @@ final class CarrierSwitchModel: ObservableObject {
         } else {
             alert = ModelAlert(
                 title: "无法使用这个文件夹",
-                message: "请选择“我的 iPhone”里的普通文件夹（不要选 iCloud 云盘外的系统目录）。建议新建一个名为 CarrierSA 的文件夹。"
+                message: "请选择“我的 iPhone”里的普通文件夹（不要选 iCloud 云盘外的系统目录）。建议新建一个名为 5GSA 的文件夹。"
             )
         }
     }
@@ -342,7 +481,7 @@ final class CarrierSwitchModel: ObservableObject {
 
     var diagnosticsText: String {
         var lines: [String] = []
-        lines.append("CarrierSA 诊断")
+        lines.append("5GSA 诊断")
         lines.append("iOS \(UIDevice.current.systemVersion) · \(UIDevice.current.model)")
         if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
            let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String {
@@ -362,16 +501,19 @@ final class CarrierSwitchModel: ObservableObject {
             lines.append("carrierState: \(Self.carrierStateText(status.hotdogCarrierState))")
             if let error = status.accessError { lines.append("accessError: \(error)") }
         }
-        if let ov = overlayStatus {
-            lines.append("")
-            lines.append("— Overlay (slot \(ov.slot)) —")
-            lines.append("carrierName: \(ov.carrierName ?? "—")")
-            lines.append("overlayPath: \(ov.overlayPath ?? "—")")
-            lines.append("overlayReadable: \(ov.overlayReadable) · isPatched: \(ov.isPatched) · hasBackup: \(ov.hasBackup)")
-            lines.append("allowSAOnWiFi: \(ov.allowSAOnWiFi) · show5GSA: \(ov.show5GSA) · supportsVoNR: \(ov.supportsVoNR) · smsOverNR: \(ov.smsOverNR)")
-            lines.append("derPriFileName: \(ov.derPriFileName ?? "—") · ver: \(ov.derPriFileVersion ?? "—")")
-            lines.append("lockedDirs: \(ov.lockedDirCount)/\(ov.totalDirCount)")
-            if let err = ov.errorMessage { lines.append("overlayError: \(err)") }
+        for slotNum in [1, 2] {
+            if let ov = overlayStatusBySlot[slotNum] {
+                lines.append("")
+                lines.append("— Overlay (slot \(ov.slot)\(ov.isMainlandChinaCarrier ? " · 国内卡" : " · 漫游/境外卡")) —")
+                lines.append("carrierName: \(ov.carrierName ?? "—") · statusBar: \(ov.statusBarCarrierName ?? "—")")
+                lines.append("overlayPath: \(ov.overlayPath ?? "—")")
+                lines.append("overlayReadable: \(ov.overlayReadable) · isPatched: \(ov.isPatched) · hasBackup: \(ov.hasBackup)")
+                lines.append("allowSAOnWiFi: \(ov.allowSAOnWiFi) · show5GSA: \(ov.show5GSA) · supportsVoNR: \(ov.supportsVoNR) · smsOverNR: \(ov.smsOverNR)")
+                lines.append("dataIndicator5G: \(ov.dataIndicator5G ?? "默认")")
+                lines.append("derPriFileName: \(ov.derPriFileName ?? "—") · ver: \(ov.derPriFileVersion ?? "—")")
+                lines.append("lockedDirs: \(ov.lockedDirCount)/\(ov.totalDirCount)")
+                if let err = ov.errorMessage { lines.append("overlayError: \(err)") }
+            }
         }
         lines.append("")
         lines.append("— Access log (tail) —")

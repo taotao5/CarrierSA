@@ -131,6 +131,7 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *CSDetectActiveDataSlot(void);
 @property (nonatomic, assign) BOOL overlayReadable;
 @property (nonatomic, assign) BOOL hasBackup;
 @property (nonatomic, assign) BOOL isPatched;
+@property (nonatomic, assign) BOOL isMainlandChinaCarrier;
 @property (nonatomic, assign) BOOL allowSAOnWiFi;
 @property (nonatomic, assign) BOOL show5GSA;
 @property (nonatomic, assign) BOOL enable5GSAByDefault;
@@ -138,6 +139,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *CSDetectActiveDataSlot(void);
 @property (nonatomic, assign) BOOL smsOverNR;
 @property (nonatomic, copy, nullable) NSString *derPriFileName;
 @property (nonatomic, copy, nullable) NSString *derPriFileVersion;
+@property (nonatomic, copy, nullable) NSString *customCarrierName;
+@property (nonatomic, copy, nullable) NSString *statusBarCarrierName;
+@property (nonatomic, copy, nullable) NSString *dataIndicator5G;
 @property (nonatomic, assign) BOOL overlayDirLocked;
 @property (nonatomic, assign) NSInteger lockedDirCount;
 @property (nonatomic, assign) NSInteger totalDirCount;
@@ -159,6 +163,26 @@ FOUNDATION_EXPORT CSOverlayStatus *CSInspectOverlay(NSString *carrierBundlesRoot
 /// the official NonPublicNetwork .der.pri relative path for Qualcomm X80 5G SA roaming.
 FOUNDATION_EXPORT CSOverlayOperationResult *CSApplyOverlaySARoaming(NSString *carrierBundlesRoot,
                                                                     NSInteger slot,
+                                                                    BOOL lockDirectories);
+
+FOUNDATION_EXPORT CSOverlayOperationResult *CSApplyOverlaySARoamingWithName(NSString *carrierBundlesRoot,
+                                                                            NSInteger slot,
+                                                                            BOOL lockDirectories,
+                                                                            NSString *_Nullable customCarrierName);
+
+/// Updates ONLY the status bar / roaming operator name fields in the slot's
+/// active Overlay plist without touching 5G SA, VoNR, or NonPublic PRI.
+/// Pass nil or empty string to reset only those name fields back to original.
+FOUNDATION_EXPORT CSOverlayOperationResult *CSSetOverlayCustomCarrierName(NSString *carrierBundlesRoot,
+                                                                          NSInteger slot,
+                                                                          NSString *_Nullable customCarrierName,
+                                                                          BOOL lockDirectories);
+
+/// Updates ONLY DataIndicatorOverrideForNRMmwave ("NRPlus" -> 5G+, "NRCA" -> 5GA,
+/// "NRUC" -> 5G UC, "NRUWB" -> 5G UW, or nil/empty to restore original/default).
+FOUNDATION_EXPORT CSOverlayOperationResult *CSSetOverlay5GIndicator(NSString *carrierBundlesRoot,
+                                                                    NSInteger slot,
+                                                                    NSString *_Nullable indicator,
                                                                     BOOL lockDirectories);
 
 /// Unlocks Overlay/Carrier Bundles directories and restores the original backed-up Overlay plist.

@@ -51,17 +51,30 @@ struct DiagnosticsView: View {
 
                 if let status = model.status {
                     infoRow("文件访问", value: status.accessReady ? "已就绪" : "未就绪", tint: status.accessReady ? .csGreen : .csOrange)
-                    infoRow("所选卡槽", value: "\(model.selectedSlot.title) · \(model.overlayDisplayName(for: model.selectedSlot))")
+                    infoRow("目录锁状态", value: model.carrierDirsLockDetail)
                     infoRow("自动识别", value: model.autoDetectionMessage)
                     if !model.autoDetectionDetail.isEmpty {
                         infoRow("识别依据", value: model.autoDetectionDetail, monospaced: true)
                     }
-                    infoRow("目录锁状态", value: model.carrierDirsLockDetail)
-                    if let ov = model.overlayStatus {
-                        infoRow("Overlay", value: (ov.overlayPath as NSString?)?.lastPathComponent ?? "未检测到", monospaced: true)
-                        infoRow("增强状态", value: ov.isPatched ? "已生效（SA + SA on Wi-Fi + VoNR + NPN PRI）" : "未增强", tint: ov.isPatched ? .csGreen : .csMuted)
-                        infoRow("原始备份", value: ov.hasBackup ? "已备份（.carrierswitch-orig.bak）" : "无")
+
+                    ForEach(CarrierSlot.allCases) { slot in
+                        Divider()
+                        let ov = model.overlayStatus(for: slot)
+                        let typeTag = (ov?.isMainlandChinaCarrier == true) ? "国内卡" : "漫游/境外卡"
+                        infoRow(slot.title, value: "\(model.overlayDisplayName(for: slot)) · \(typeTag)")
+                        if let ov {
+                            infoRow("Overlay", value: (ov.overlayPath as NSString?)?.lastPathComponent ?? "未检测到", monospaced: true)
+                            infoRow("增强状态",
+                                    value: ov.isPatched ? (ov.isMainlandChinaCarrier ? "已生效（原厂 PRI + SA）" : "已生效（NPN PRI + SA Roaming）") : "未增强",
+                                    tint: ov.isPatched ? .csGreen : .csMuted)
+                            infoRow("已开参数", value: enabledParamsSummary(ov))
+                            infoRow("PRI 版本", value: ov.derPriFileVersion ?? "默认", monospaced: true)
+                            infoRow("5G 图标", value: indicatorDisplayName(ov.dataIndicator5G))
+                            infoRow("原始备份", value: ov.hasBackup ? "已备份" : "无")
+                        }
                     }
+
+                    Divider()
                     infoRow("worse_query", value: status.worseQueryAvailable ? "可用" : "不可用", tint: status.worseQueryAvailable ? .csGreen : .csMuted)
                     infoRow("App Group", value: status.appGroupIdentifier ?? "未提供", monospaced: true)
                     infoRow("hotd0g", value: status.hotdogStatus, monospaced: true)
@@ -179,5 +192,29 @@ struct DiagnosticsView: View {
         case 2: return "中转标记已就绪"
         default: return "未知"
         }
+    }
+
+    private func indicatorDisplayName(_ raw: String?) -> String {
+        switch raw {
+        case "NRPlus": return "5G+ (NRPlus)"
+        case "NRCA": return "5GA (NRCA)"
+        case "NRUC": return "5G UC (NRUC)"
+        case "NRUWB": return "5G UW (NRUWB)"
+        default: return "默认"
+        }
+    }
+
+    private func enabledParamsSummary(_ ov: CSOverlayStatus) -> String {
+        var parts: [String] = []
+        if ov.derPriFileName == CSNonPublicDerPriRelPath {
+            parts.append("NPN PRI")
+        } else if let ver = ov.derPriFileVersion, !ver.isEmpty {
+            parts.append("PRI \(ver)")
+        }
+        if ov.show5GSA { parts.append(ov.isMainlandChinaCarrier ? "5G SA" : "5G SA Roaming") }
+        if ov.allowSAOnWiFi { parts.append("SA on Wi-Fi") }
+        if ov.supportsVoNR { parts.append("VoNR") }
+        if ov.smsOverNR { parts.append("SMS over NR") }
+        return parts.isEmpty ? "无" : parts.joined(separator: " · ")
     }
 }

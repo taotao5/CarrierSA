@@ -581,6 +581,8 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
     CSMakeDirectory(overlayDir);
 
     NSString *ovFile = [overlayDir stringByAppendingPathComponent:@"device+carrier+45412+V53+74.0.2.plist"];
+    NSString *ovOldVer = [overlayDir stringByAppendingPathComponent:@"device+carrier+45412+V53+73.0.plist"];
+    NSString *ovOtherCarrier = [overlayDir stringByAppendingPathComponent:@"device+carrier+46000+V53+74.0.2.plist"];
     NSDictionary *orig = @{
         @"CarrierName": @"CMHK",
         @"SupportsImsCapability": @YES,
@@ -592,6 +594,12 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
                                                                  options:0
                                                                    error:nil];
     [origData writeToFile:ovFile atomically:YES];
+    [origData writeToFile:ovOldVer atomically:YES];
+    NSData *otherData = [NSPropertyListSerialization dataWithPropertyList:@{ @"CarrierName": @"CMCC" }
+                                                                   format:NSPropertyListXMLFormat_v1_0
+                                                                  options:0
+                                                                    error:nil];
+    [otherData writeToFile:ovOtherCarrier atomically:YES];
     NSString *carrierLink = [prefs stringByAppendingPathComponent:@"com.apple.carrier_1.plist"];
     CSMakeSymlink(@"../../Overlay/device+carrier+45412+V53+74.0.2.plist", carrierLink);
 
@@ -600,8 +608,9 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
     CHECK(!before.isPatched, "overlay: not patched initially");
     CHECK(!before.hasBackup, "overlay: no backup initially");
 
-    CSOverlayOperationResult *applied = CSApplyOverlaySARoaming(root, 1, YES);
+    CSOverlayOperationResult *applied = CSApplyOverlaySARoamingWithName(root, 1, YES, @"CMHK 5G");
     CHECK(applied.ok, "overlay: apply succeeds");
+    CHECK([applied.status.customCarrierName isEqualToString:@"CMHK 5G"], "overlay: customCarrierName set");
     CHECK(applied.status.isPatched, "overlay: status shows patched");
     CHECK(applied.status.allowSAOnWiFi, "overlay: AllowSAOnWiFiAssociation enabled");
     CHECK(applied.status.show5GSA, "overlay: Show5GStandaloneSwitch enabled");
@@ -632,6 +641,47 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
     CHECK([patchedDict[@"ShowVoNRSwitch"] boolValue] == YES, "overlay: ShowVoNRSwitch enabled");
     CHECK([patchedDict[@"IMSConfig"][@"Voice"][@"EnableVoNRByDefault"] boolValue] == YES, "overlay: EnableVoNRByDefault enabled");
     CHECK([patchedDict[@"IMSConfig"][@"SMS"][@"SupportedDomains"][@"NR"] boolValue] == YES, "overlay: SMS over NR enabled");
+    CHECK([patchedDict[@"OverrideOperatorName"] isEqualToString:@"CMHK 5G"], "overlay: OverrideOperatorName set");
+    CHECK([patchedDict[@"OverrideRoamingOperatorName"] isEqualToString:@"CMHK 5G"], "overlay: OverrideRoamingOperatorName set");
+    CHECK([patchedDict[@"SupportedSIMs"] containsObject:@"46000"], "overlay: SupportedSIMs includes 46000 for roaming override");
+
+    // Standalone rename updates only name fields while keeping 5G SA / PRI intact.
+    CSOverlayOperationResult *renamed = CSSetOverlayCustomCarrierName(root, 1, @"HK 5GA", YES);
+    CHECK(renamed.ok, "overlay: standalone rename succeeds");
+    CHECK([renamed.status.customCarrierName isEqualToString:@"HK 5GA"], "overlay: standalone rename reflected in status");
+    CHECK(renamed.status.isPatched, "overlay: 5G SA patch remains intact after standalone rename");
+    NSDictionary *renamedDict = [NSDictionary dictionaryWithContentsOfFile:ovFile];
+    CHECK([renamedDict[@"OverrideRoamingOperatorName"] isEqualToString:@"HK 5GA"], "overlay: standalone OverrideRoamingOperatorName updated");
+    CHECK([renamedDict[@"DerPriFileName"] isEqualToString:CSNonPublicDerPriRelPath], "overlay: DerPriFileName untouched by standalone rename");
+
+    // Standalone clear resets only name fields while keeping 5G SA / PRI intact.
+    CSOverlayOperationResult *clearedName = CSSetOverlayCustomCarrierName(root, 1, @"", YES);
+    CHECK(clearedName.ok, "overlay: standalone name reset succeeds");
+    CHECK(clearedName.status.customCarrierName == nil, "overlay: customCarrierName cleared after reset");
+    CHECK(clearedName.status.isPatched, "overlay: 5G SA patch remains intact after name reset");
+
+    // Standalone 5G indicator switch (NRPlus -> 5G+, NRCA -> 5GA, reset -> default).
+    CSOverlayOperationResult *indPlus = CSSetOverlay5GIndicator(root, 1, @"NRPlus", YES);
+    CHECK(indPlus.ok, "overlay: 5G indicator NRPlus succeeds");
+    CHECK([indPlus.status.dataIndicator5G isEqualToString:@"NRPlus"], "overlay: dataIndicator5G reads NRPlus");
+    CHECK(indPlus.status.isPatched, "overlay: 5G SA patch remains intact after indicator switch");
+
+    CSOverlayOperationResult *indCA = CSSetOverlay5GIndicator(root, 1, @"NRCA", YES);
+    CHECK(indCA.ok, "overlay: 5G indicator NRCA succeeds");
+    CHECK([indCA.status.dataIndicator5G isEqualToString:@"NRCA"], "overlay: dataIndicator5G reads NRCA");
+
+    CSOverlayOperationResult *indBad = CSSetOverlay5GIndicator(root, 1, @"INVALID", YES);
+    CHECK(!indBad.ok, "overlay: invalid 5G indicator rejected");
+
+    CSOverlayOperationResult *indReset = CSSetOverlay5GIndicator(root, 1, @"", YES);
+    CHECK(indReset.ok, "overlay: 5G indicator reset succeeds");
+    CHECK(indReset.status.dataIndicator5G == nil, "overlay: dataIndicator5G restored to nil");
+
+    // Verify only the active Overlay was modified; older version (73.0) and other PLMN (46000) stay untouched.
+    NSData *oldVerAfter = [NSData dataWithContentsOfFile:ovOldVer];
+    CHECK([oldVerAfter isEqualToData:origData], "overlay: inactive older version 73.0 untouched");
+    NSData *otherAfter = [NSData dataWithContentsOfFile:ovOtherCarrier];
+    CHECK([otherAfter isEqualToData:otherData], "overlay: other carrier PLMN untouched");
 
     // Restore original Overlay and confirm unlock + cleanup.
     CSOverlayOperationResult *restored = CSRestoreOverlayBackup(root, 1);
@@ -642,6 +692,29 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
 
     NSData *restoredData = [NSData dataWithContentsOfFile:ovFile];
     CHECK([restoredData isEqualToData:origData], "overlay: restored bytes match original exactly");
+    NSData *restoredOldVer = [NSData dataWithContentsOfFile:ovOldVer];
+    CHECK([restoredOldVer isEqualToData:origData], "overlay: same-PLMN 73.0 restored to original exactly");
+
+    // Verify Mainland China SIM (46000) keeps native PRI untouched while enabling 5G SA / VoNR.
+    NSString *slot2Link = [prefs stringByAppendingPathComponent:@"com.apple.carrier_2.plist"];
+    NSDictionary *cnOrig = @{
+        @"CarrierName": @"CMCC",
+        @"DerPriFileName": @"overrides_V53_V54_V57.der.pri",
+        @"DerPriFileVersion": @"6.2.161",
+        @"DataIndicatorOverrideForNRMmwave": @"NRCA",
+        @"IMSConfig": @{ @"Voice": @{ @"EnableVolteByDefault": @YES } }
+    };
+    NSData *cnData = [NSPropertyListSerialization dataWithPropertyList:cnOrig format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    [cnData writeToFile:ovOtherCarrier atomically:YES];
+    symlink(ovOtherCarrier.fileSystemRepresentation, slot2Link.fileSystemRepresentation);
+
+    CSOverlayOperationResult *cnApplied = CSApplyOverlaySARoaming(root, 2, YES);
+    CHECK(cnApplied.ok, "overlay: mainland SIM apply succeeds");
+    CHECK(cnApplied.status.isMainlandChinaCarrier, "overlay: slot 2 detected as mainland China carrier");
+    CHECK(cnApplied.status.isPatched, "overlay: mainland SIM status shows patched");
+    CHECK([cnApplied.status.derPriFileName isEqualToString:@"overrides_V53_V54_V57.der.pri"], "overlay: mainland SIM preserves native DerPriFileName");
+    CHECK([cnApplied.status.derPriFileVersion isEqualToString:@"6.2.161"], "overlay: mainland SIM preserves native DerPriFileVersion");
+    CHECK([cnApplied.status.dataIndicator5G isEqualToString:@"NRCA"], "overlay: mainland SIM preserves NRCA indicator");
 
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
 }
