@@ -14,6 +14,17 @@ FOUNDATION_EXPORT NSString * const CSNonPublicBundlePath;
 FOUNDATION_EXPORT NSString * const CSNonPublicDerPriRelPath;
 FOUNDATION_EXPORT NSString * const CSNonPublicDerPriVersion;
 
+/// Returns YES if derPriFileName points to any NonPublicNetwork.bundle *.der.pri file.
+FOUNDATION_EXPORT BOOL CSIsNonPublicDerPriPath(NSString *_Nullable derPriFileName);
+
+/// Dynamically resolves the device's NonPublicNetwork.bundle *.der.pri relative path and version
+/// (matching optional overlayPath hardware token like "V53" / "V50" when multiple exist).
+/// Returns NO when NonPublicNetwork.bundle exists on-device without any Qualcomm .der.pri.
+FOUNDATION_EXPORT BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
+                                                      NSString *_Nullable overlayPath,
+                                                      NSString *_Nullable *_Nullable relPathOut,
+                                                      NSString *_Nullable *_Nullable versionOut);
+
 typedef NS_ENUM(NSInteger, CSLinkKind) {
     CSLinkKindMissing = 0,
     CSLinkKindSymbolicLink,

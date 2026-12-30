@@ -716,6 +716,23 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
     CHECK([cnApplied.status.derPriFileVersion isEqualToString:@"6.2.161"], "overlay: mainland SIM preserves native DerPriFileVersion");
     CHECK([cnApplied.status.dataIndicator5G isEqualToString:@"NRCA"], "overlay: mainland SIM preserves NRCA indicator");
 
+    // Verify dynamic NonPublicNetwork.bundle PRI resolution across Qualcomm hardware generations.
+    NSString *mockNpn = [root stringByAppendingPathComponent:@"MockNPN.bundle"];
+    [NSFileManager.defaultManager createDirectoryAtPath:mockNpn withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *relOut = nil, *verOut = nil;
+    CHECK(!CSResolveNonPublicPriForBundle(mockNpn, ovFile, &relOut, &verOut),
+          "overlay: empty NonPublicNetwork.bundle (non-Qualcomm) returns NO");
+
+    [[NSData dataWithBytes:"PRI" length:3] writeToFile:[mockNpn stringByAppendingPathComponent:@"overrides_V50.der.pri"] atomically:YES];
+    NSDictionary *v50Plist = @{ @"DerPriFileName": @"overrides_V50.der.pri", @"DerPriFileVersion": @"0.1.140" };
+    [[NSPropertyListSerialization dataWithPropertyList:v50Plist format:NSPropertyListXMLFormat_v1_0 options:0 error:nil]
+        writeToFile:[mockNpn stringByAppendingPathComponent:@"overrides_V50.plist"] atomically:YES];
+    CHECK(CSResolveNonPublicPriForBundle(mockNpn, @"device+carrier+45412+V50+70.0.plist", &relOut, &verOut),
+          "overlay: V50 NonPublicNetwork.bundle resolves dynamically");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_V50.der.pri"], "overlay: dynamic relPath matches V50");
+    CHECK([verOut isEqualToString:@"0.1.140"], "overlay: dynamic version matches V50");
+    CHECK(CSIsNonPublicDerPriPath(relOut), "overlay: CSIsNonPublicDerPriPath matches dynamic V50 path");
+
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
 }
 

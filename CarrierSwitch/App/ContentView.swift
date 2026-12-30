@@ -193,7 +193,7 @@ struct ContentView: View {
                 return ov?.errorMessage ?? "未检测到 Overlay 文件"
             }
             var parts: [String] = []
-            if ov.derPriFileName == CSNonPublicDerPriRelPath {
+            if CSIsNonPublicDerPriPath(ov.derPriFileName) {
                 parts.append("NPN PRI")
             } else if let ver = ov.derPriFileVersion, !ver.isEmpty {
                 parts.append("PRI \(ver)")

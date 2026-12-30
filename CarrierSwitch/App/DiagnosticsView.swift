@@ -206,7 +206,7 @@ struct DiagnosticsView: View {
 
     private func enabledParamsSummary(_ ov: CSOverlayStatus) -> String {
         var parts: [String] = []
-        if ov.derPriFileName == CSNonPublicDerPriRelPath {
+        if CSIsNonPublicDerPriPath(ov.derPriFileName) {
             parts.append("NPN PRI")
         } else if let ver = ov.derPriFileVersion, !ver.isEmpty {
             parts.append("PRI \(ver)")
