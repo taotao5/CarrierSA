@@ -1,6 +1,6 @@
 # 5GSA (CarrierSA)
 
-面向 **iPhone 15 及以上机型** 的免越狱 **5G SA 漫游增强工具**。
+免越狱 iPhone **5G SA 漫游增强工具**。
 
 > **支持范围说明**：
 > - **境外漫游 5G SA 目前已验证支持 CMHK（中国移动香港）与 CTM（澳门电讯）的内地 5G SA 漫游**；国内卡（`460xx`）自动识别并保留原厂 PRI 与 5G-A 优化，仅补开 5G SA / SA on Wi-Fi / VoNR 开关。
