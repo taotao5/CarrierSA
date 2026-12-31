@@ -17,7 +17,8 @@
 | **iPhone 16e** | 苹果自研 C1 | 支持 | 动态匹配 `overrides_V59.der.pri`（含 `allow_nr_sa_roaming`） |
 | **iPhone 17 / 17 Pro / 17 Pro Max** | 高通 X80 | 支持（主力实测） | 挂载本机原厂 `NonPublicNetwork` PRI |
 | **iPhone 17 Air** | 苹果自研 C1X | 支持 | 动态匹配 `overrides_D23.der.pri`（含 `allow_nr_sa_roaming`，无损保留原卡 APN） |
-| **苹果自研 C2 机型** | 苹果自研 C2 | 支持 | 精确分词匹配对应 `.der.pri`（含 `allow_nr_sa_roaming`，双基带共存时自动防串配） |
+| **iPhone 18 / 18 Pro / 18 Pro Max（非美版）** | 苹果自研 C2 | 支持 | 精确分词匹配 `overrides_V63_V64s_V68.der.pri`（含 `allow_nr_sa_roaming`） |
+| **iPhone 18 Pro（美版）** | 高通 X80 | 支持 | 精确分词匹配 `overrides_V64.der.pri`（与 `V64s` 严格隔离，防串配） |
 | **iPhone 14 系列** | 高通 X65 | 不支持 | 旧基带策略机制不同，单独 Overlay 挂载 NPN PRI 无法稳定生效 |
 
 > **iOS 版本要求**：
