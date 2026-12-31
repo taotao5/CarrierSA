@@ -16,7 +16,7 @@
 | iPhone 17 / 17 Pro / 17 Pro Max | 高通 X80 | 支持（主力实测） |
 | iPhone 17 Air | 苹果 C1X | 支持 |
 | iPhone 18 Pro / 18 Pro Max | 苹果 C2 / 高通 | 支持 |
-| iPhone 14 及更早机型 | 高通 X65 及更早 | 不支持 |
+| iPhone 14 系列 | 高通 X65 | 待实测 |
 
 > **iOS 版本要求**：
 > - **免越狱版（`worse_query` / `hotd0g`）**：需未修复对应用户域读写通道的 iOS 版本（实测支持至 **iOS 27.3.1**，其中 iOS 27.3+ 自动走 `hotd0g` 通道）。
