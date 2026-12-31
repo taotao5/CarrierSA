@@ -1,10 +1,28 @@
 # 5GSA (CarrierSA)
 
-面向 **高通基带 iPhone（如 iPhone 17 Pro / X80 等）** 的 **5G SA 漫游增强工具**（免越狱）。
+面向 **高通基带与苹果自研基带 iPhone** 的 **5G SA 漫游增强工具**（免越狱）。
 
 > **支持范围说明**：
 > - **境外漫游 5G SA 目前已验证支持 CMHK（中国移动香港）与 CTM（澳门电讯）的内地 5G SA 漫游**；国内卡（`460xx`）自动识别并保留原厂 PRI 与 5G-A 优化，仅补开 5G SA / SA on Wi-Fi / VoNR 开关。
 > - **关于 VoNR**：写入后系统设置里会多出「5G 语音（Voice Over 5G Standalone）」开关，但**境外漫游目前仅作为配合 `SA on Wi-Fi` 生效的前置配置项，实际漫游 VoNR 通话当前不可用**（语音通话仍走原卡 VoLTE / 回落）。
+
+### 支持机型与基带类型
+
+按本机硬件代号精确分词匹配系统 `NonPublicNetwork.bundle/*.der.pri`，双基带共存固件下自动防止串配：
+
+| 机型系列 | 基带类型 | 支持状态 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **iPhone 15 / 15 Plus / 15 Pro / 15 Pro Max** | 高通 X70 | 支持 | 挂载本机原厂 `NonPublicNetwork` PRI |
+| **iPhone 16 / 16 Plus / 16 Pro / 16 Pro Max** | 高通 X71 | 支持 | 挂载本机原厂 `NonPublicNetwork` PRI |
+| **iPhone 16e** | 苹果自研 C1 | 支持 | 动态匹配 `overrides_V59.der.pri`（含 `allow_nr_sa_roaming`） |
+| **iPhone 17 / 17 Pro / 17 Pro Max** | 高通 X80 | 支持（主力实测） | 挂载本机原厂 `NonPublicNetwork` PRI |
+| **iPhone 17 Air** | 苹果自研 C1X | 支持 | 动态匹配 `overrides_D23.der.pri`（含 `allow_nr_sa_roaming`，无损保留原卡 APN） |
+| **后续新款高通 / 苹果自研基带机型** | 高通 / 苹果自研 | 动态兼容 | 按硬件代号精确分词匹配，多基带共存时自动防串配 |
+| **iPhone 14 系列** | 高通 X65 | 不支持 | 旧基带策略机制不同，单独 Overlay 挂载 NPN PRI 无法稳定生效 |
+
+> **iOS 版本要求**：
+> - **免越狱版（`worse_query` / `hotd0g`）**：需未修复对应用户域读写通道的 iOS 版本（实测支持至 **iOS 27.3.1**，其中 iOS 27.3+ 自动走 `hotd0g` 通道）。
+> - **TrollStore 巨魔版**：支持所有可安装 TrollStore 的系统版本（如 iOS 15.0–16.6.1 / 17.0）。
 
 基于原卡自身的运营商 Overlay 配置进行**无损增量增强**，无需整包替换运营商配置即可在保持原卡 **VoLTE / IMS / APN** 完整的前提下，同时解锁：
 
@@ -39,8 +57,8 @@
 
 | 安装包 | 适用场景 |
 | :--- | :--- |
-| `CarrierSA.ipa` | **首选**。含 App Group，优先走 `worse_query` 通道，失败自动回退 `hotd0g`。适合支持 App Group 的签名方式（付费开发者证书 / SideStore / Sideloadly 等）。 |
-| `CarrierSA-hotd0g-only.ipa` | **备选**。不含 App Group，纯 `hotd0g` 通道。若使用免费 Apple ID 或爱思助手签标准版报错，请用此包。 |
+| `CarrierSA.ipa` | **首选**。含 App Group，优先走 `worse_query` 通道，失败自动回退 `hotd0g`。推荐使用 **AltStore / SideStore**（个人 Apple ID 即可自动签出 App Group）、**Xcode** 或 **Feather / 轻松签**（带 App Group 权限的付费证书）。 |
+| `CarrierSA-hotd0g-only.ipa` | **备选**。不含 App Group，纯 `hotd0g` 通道。适合 **Sideloadly / 爱思助手**（默认剥离 App Group）以及 **iOS 27.3+**（`worse_query` 已修复）用户。 |
 | `CarrierSA-trollstore.tipa` | 适用于已安装 **TrollStore（巨魔）** 的设备，无沙盒直通，免签名。 |
 
 自签安装后，首次打开前请到 iPhone **设置 → 通用 → VPN 与设备管理** 信任你的开发者证书。

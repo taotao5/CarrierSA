@@ -924,6 +924,26 @@ BOOL CSIsNonPublicDerPriPath(NSString *_Nullable derPriFileName)
     return [derPriFileName containsString:@"NonPublicNetwork.bundle/"] && [derPriFileName hasSuffix:@".der.pri"];
 }
 
+static BOOL CSFileNameMatchesExactHardwareToken(NSString *fileName, NSString *_Nullable hwToken)
+{
+    if (!fileName.length || !hwToken.length) return NO;
+    NSString *stem = fileName.lastPathComponent;
+    if ([stem hasSuffix:@".der.pri"]) {
+        stem = [stem substringToIndex:stem.length - 8];
+    } else if ([stem hasSuffix:@".plist"]) {
+        stem = [stem substringToIndex:stem.length - 6];
+    }
+    if ([stem hasPrefix:@"overrides_"]) {
+        stem = [stem substringFromIndex:10];
+    }
+    for (NSString *tok in [stem componentsSeparatedByString:@"_"]) {
+        if ([tok caseInsensitiveCompare:hwToken] == NSOrderedSame) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
                                     NSString *_Nullable overlayPath,
                                     NSString *_Nullable *_Nullable relPathOut,
@@ -942,10 +962,10 @@ BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
                                     sortedArrayUsingSelector:@selector(compare:)];
     NSString *hwToken = CSExtractHardwareTokenFromOverlayPath(overlayPath);
 
-    NSString *chosenPriName = nil;
-    NSString *chosenVer = nil;
+    // Collect candidates from overrides_*.plist first (preserving DerPriFileVersion).
+    NSMutableArray<NSDictionary<NSString *, NSString *> *> *candidates = [NSMutableArray array];
+    NSMutableSet<NSString *> *seenPriNames = [NSMutableSet set];
 
-    // 1. Prefer overrides_*.plist declaring DerPriFileName + DerPriFileVersion.
     for (NSString *entry in entries) {
         if (![entry hasPrefix:@"overrides_"] || ![entry hasSuffix:@".plist"]) continue;
         NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:[dir stringByAppendingPathComponent:entry]];
@@ -955,35 +975,55 @@ BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
         if (![NSFileManager.defaultManager fileExistsAtPath:[dir stringByAppendingPathComponent:priName]]) continue;
         NSString *ver = [d[@"DerPriFileVersion"] isKindOfClass:NSString.class] ? d[@"DerPriFileVersion"] : nil;
 
-        BOOL hwMatch = (hwToken.length > 0 && ([entry containsString:hwToken] || [priName containsString:hwToken]));
-        if (!chosenPriName || hwMatch) {
-            chosenPriName = priName;
-            chosenVer = ver.length ? ver : CSNonPublicDerPriVersion;
-            if (hwMatch) break;
-        }
+        [candidates addObject:@{
+            @"entry": entry,
+            @"pri": priName,
+            @"ver": ver.length ? ver : CSNonPublicDerPriVersion,
+        }];
+        [seenPriNames addObject:priName];
     }
 
-    // 2. Fallback: scan *.der.pri files directly in NonPublicNetwork.bundle.
-    if (!chosenPriName) {
-        for (NSString *entry in entries) {
-            if (![entry hasSuffix:@".der.pri"]) continue;
-            BOOL hwMatch = (hwToken.length > 0 && [entry containsString:hwToken]);
-            if (!chosenPriName || hwMatch) {
-                chosenPriName = entry;
-                chosenVer = CSNonPublicDerPriVersion;
-                if (hwMatch) break;
+    // 2. Fallback: include any standalone *.der.pri not referenced by an overrides_*.plist.
+    for (NSString *entry in entries) {
+        if (![entry hasSuffix:@".der.pri"]) continue;
+        if ([seenPriNames containsObject:entry]) continue;
+        [candidates addObject:@{
+            @"entry": entry,
+            @"pri": entry,
+            @"ver": CSNonPublicDerPriVersion,
+        }];
+        [seenPriNames addObject:entry];
+    }
+
+    if (!candidates.count) {
+        return NO;
+    }
+
+    NSDictionary<NSString *, NSString *> *chosen = nil;
+    if (hwToken.length > 0) {
+        for (NSDictionary<NSString *, NSString *> *cand in candidates) {
+            if (CSFileNameMatchesExactHardwareToken(cand[@"entry"], hwToken) ||
+                CSFileNameMatchesExactHardwareToken(cand[@"pri"], hwToken)) {
+                chosen = cand;
+                break;
             }
         }
     }
 
-    if (!chosenPriName) {
-        return NO;
+    // Only fall back to the sole PRI when unambiguous (single distinct .der.pri in bundle).
+    // When multiple basebands coexist (e.g. V64 Qualcomm + V64s Apple C2), never guess the wrong one.
+    if (!chosen) {
+        if (seenPriNames.count == 1) {
+            chosen = candidates.firstObject;
+        } else {
+            return NO;
+        }
     }
 
     NSString *rel = [@"../../../../../../System/Library/Carrier Bundles/iPhone/NonPublicNetwork.bundle"
-                     stringByAppendingPathComponent:chosenPriName];
+                     stringByAppendingPathComponent:chosen[@"pri"]];
     if (relPathOut) *relPathOut = rel;
-    if (versionOut) *versionOut = chosenVer ?: CSNonPublicDerPriVersion;
+    if (versionOut) *versionOut = chosen[@"ver"] ?: CSNonPublicDerPriVersion;
     return YES;
 }
 
@@ -1349,7 +1389,7 @@ CSOverlayOperationResult *CSApplyOverlaySARoamingWithName(NSString *carrierBundl
         NSString *resolvedPriVer = nil;
         if (!CSResolveNonPublicPriForBundle(CSNonPublicBundlePath, activeOverlayPath, &resolvedPriRel, &resolvedPriVer)) {
             res.ok = NO;
-            res.message = @"当前设备系统 NonPublicNetwork.bundle 中未找到高通 .der.pri（可能为苹果自研基带机型），暂不支持 PRI 挂载";
+            res.message = @"当前设备系统 NonPublicNetwork.bundle 中未找到匹配本机硬件代号的 .der.pri，暂不支持 PRI 挂载";
             res.status = CSInspectOverlay(root, slot);
             res.warnings = warnings.copy;
             return res;

@@ -733,6 +733,40 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
     CHECK([verOut isEqualToString:@"0.1.140"], "overlay: dynamic version matches V50");
     CHECK(CSIsNonPublicDerPriPath(relOut), "overlay: CSIsNonPublicDerPriPath matches dynamic V50 path");
 
+    // Verify dual-baseband iPhone 18 Pro NonPublicNetwork.bundle (Apple C2 V63/V64s/V68 + Qualcomm V64):
+    // V64 must exact-match overrides_V64.der.pri and NEVER collide with V64s!
+    NSString *dualNpn = [root stringByAppendingPathComponent:@"DualNPN.bundle"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dualNpn withIntermediateDirectories:YES attributes:nil error:nil];
+    [[NSData dataWithBytes:"C2PRI" length:5] writeToFile:[dualNpn stringByAppendingPathComponent:@"overrides_V63_V64s_V68.der.pri"] atomically:YES];
+    [[NSPropertyListSerialization dataWithPropertyList:@{ @"DerPriFileName": @"overrides_V63_V64s_V68.der.pri", @"DerPriFileVersion": @"0.0.1" }
+                                                format:NSPropertyListXMLFormat_v1_0 options:0 error:nil]
+        writeToFile:[dualNpn stringByAppendingPathComponent:@"overrides_V63_V64s_V68.plist"] atomically:YES];
+    [[NSData dataWithBytes:"QCPRI" length:5] writeToFile:[dualNpn stringByAppendingPathComponent:@"overrides_V64.der.pri"] atomically:YES];
+    [[NSPropertyListSerialization dataWithPropertyList:@{ @"DerPriFileName": @"overrides_V64.der.pri", @"DerPriFileVersion": @"6.0.161" }
+                                                format:NSPropertyListXMLFormat_v1_0 options:0 error:nil]
+        writeToFile:[dualNpn stringByAppendingPathComponent:@"overrides_V64.plist"] atomically:YES];
+
+    CHECK(CSResolveNonPublicPriForBundle(dualNpn, @"device+carrier+45412+V64s+74.0.plist", &relOut, &verOut),
+          "overlay: Apple C2 V64s resolves dynamically");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_V63_V64s_V68.der.pri"], "overlay: V64s selects Apple C2 PRI");
+    CHECK([verOut isEqualToString:@"0.0.1"], "overlay: V64s selects Apple C2 PRI version 0.0.1");
+
+    CHECK(CSResolveNonPublicPriForBundle(dualNpn, @"device+carrier+45412+V63+74.0.plist", &relOut, &verOut),
+          "overlay: Apple C2 V63 resolves dynamically");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_V63_V64s_V68.der.pri"], "overlay: V63 selects Apple C2 PRI");
+
+    CHECK(CSResolveNonPublicPriForBundle(dualNpn, @"device+carrier+45412+V68+74.0.plist", &relOut, &verOut),
+          "overlay: Apple C2 V68 resolves dynamically");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_V63_V64s_V68.der.pri"], "overlay: V68 selects Apple C2 PRI");
+
+    CHECK(CSResolveNonPublicPriForBundle(dualNpn, @"device+carrier+45412+V64+74.0.plist", &relOut, &verOut),
+          "overlay: Qualcomm V64 resolves dynamically without colliding with V64s");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_V64.der.pri"], "overlay: V64 selects Qualcomm PRI");
+    CHECK([verOut isEqualToString:@"6.0.161"], "overlay: V64 selects Qualcomm PRI version 6.0.161");
+
+    CHECK(!CSResolveNonPublicPriForBundle(dualNpn, @"device+carrier+45412+V99+74.0.plist", &relOut, &verOut),
+          "overlay: unknown hardware token refuses to guess when multiple PRIs coexist");
+
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
 }
 

@@ -18,8 +18,9 @@ FOUNDATION_EXPORT NSString * const CSNonPublicDerPriVersion;
 FOUNDATION_EXPORT BOOL CSIsNonPublicDerPriPath(NSString *_Nullable derPriFileName);
 
 /// Dynamically resolves the device's NonPublicNetwork.bundle *.der.pri relative path and version
-/// (matching optional overlayPath hardware token like "V53" / "V50" when multiple exist).
-/// Returns NO when NonPublicNetwork.bundle exists on-device without any Qualcomm .der.pri.
+/// (exact-token matching optional overlayPath hardware token like "V53", "V64", or "V64s" when multiple exist).
+/// Supports both Qualcomm and Apple in-house (C1/C1X/C2) basebands that ship a matching .der.pri.
+/// Returns NO when NonPublicNetwork.bundle exists on-device without a matching .der.pri.
 FOUNDATION_EXPORT BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
                                                       NSString *_Nullable overlayPath,
                                                       NSString *_Nullable *_Nullable relPathOut,
@@ -171,7 +172,7 @@ FOUNDATION_EXPORT CSOverlayStatus *CSInspectOverlay(NSString *carrierBundlesRoot
 
 /// Backs up the slot's active Overlay plist (keeping all existing carrier IMS/VoLTE/APN
 /// keys intact) and injects AllowSAOnWiFiAssociation, 5G SA switches, VoNR/SMS-NR, and
-/// the official NonPublicNetwork .der.pri relative path for Qualcomm X80 5G SA roaming.
+/// the official NonPublicNetwork .der.pri relative path for 5G SA roaming (Qualcomm & Apple C-series).
 FOUNDATION_EXPORT CSOverlayOperationResult *CSApplyOverlaySARoaming(NSString *carrierBundlesRoot,
                                                                     NSInteger slot,
                                                                     BOOL lockDirectories);
