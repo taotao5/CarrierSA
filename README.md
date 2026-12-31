@@ -6,20 +6,17 @@
 > - **境外漫游 5G SA 目前已验证支持 CMHK（中国移动香港）与 CTM（澳门电讯）的内地 5G SA 漫游**；国内卡（`460xx`）自动识别并保留原厂 PRI 与 5G-A 优化，仅补开 5G SA / SA on Wi-Fi / VoNR 开关。
 > - **关于 VoNR**：写入后系统设置里会多出「5G 语音（Voice Over 5G Standalone）」开关，但**境外漫游目前仅作为配合 `SA on Wi-Fi` 生效的前置配置项，实际漫游 VoNR 通话当前不可用**（语音通话仍走原卡 VoLTE / 回落）。
 
-### 支持机型与基带类型
+### 支持机型与基带
 
-按本机硬件代号精确分词匹配系统 `NonPublicNetwork.bundle/*.der.pri`，双基带共存固件下自动防止串配：
-
-| 机型系列 | 基带类型 | 支持状态 | 说明 |
-| :--- | :--- | :--- | :--- |
-| **iPhone 15 / 15 Plus / 15 Pro / 15 Pro Max** | 高通 X70 | 支持 | 挂载本机原厂 `NonPublicNetwork` PRI |
-| **iPhone 16 / 16 Plus / 16 Pro / 16 Pro Max** | 高通 X71 | 支持 | 挂载本机原厂 `NonPublicNetwork` PRI |
-| **iPhone 16e** | 苹果自研 C1 | 支持 | 动态匹配 `overrides_V59.der.pri`（含 `allow_nr_sa_roaming`） |
-| **iPhone 17 / 17 Pro / 17 Pro Max** | 高通 X80 | 支持（主力实测） | 挂载本机原厂 `NonPublicNetwork` PRI |
-| **iPhone 17 Air** | 苹果自研 C1X | 支持 | 动态匹配 `overrides_D23.der.pri`（含 `allow_nr_sa_roaming`，无损保留原卡 APN） |
-| **iPhone 18 Pro / 18 Pro Max（非美版）** | 苹果自研 C2 | 支持 | 精确分词匹配 `overrides_V63_V64s_V68.der.pri`（含 `allow_nr_sa_roaming`） |
-| **iPhone 18 Pro（美版）** | 高通 X80 | 支持 | 精确分词匹配 `overrides_V64.der.pri`（与 `V64s` 严格隔离，防串配） |
-| **iPhone 14 系列** | 高通 X65 | 不支持 | 旧基带策略机制不同，单独 Overlay 挂载 NPN PRI 无法稳定生效 |
+| 机型 | 基带 | 支持状态 |
+| :--- | :--- | :--- |
+| iPhone 15 全系 | 高通 X70 | 支持 |
+| iPhone 16 / 16 Plus / 16 Pro / 16 Pro Max | 高通 X71 | 支持 |
+| iPhone 16e | 苹果 C1 | 支持 |
+| iPhone 17 / 17 Pro / 17 Pro Max | 高通 X80 | 支持（主力实测） |
+| iPhone 17 Air | 苹果 C1X | 支持 |
+| iPhone 18 Pro / 18 Pro Max | 苹果 C2 / 高通 | 支持 |
+| iPhone 14 及更早机型 | 高通 X65 及更早 | 不支持 |
 
 > **iOS 版本要求**：
 > - **免越狱版（`worse_query` / `hotd0g`）**：需未修复对应用户域读写通道的 iOS 版本（实测支持至 **iOS 27.3.1**，其中 iOS 27.3+ 自动走 `hotd0g` 通道）。
