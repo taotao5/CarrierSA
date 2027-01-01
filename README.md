@@ -37,6 +37,15 @@
   <img src="Docs/carriersa-home.jpg" width="300" alt="5GSA">
 </p>
 
+## 版本更新
+
+- **v2.2.0**
+  - 新增**苹果自研基带（C1 / C1X / C2）双 PRI 模式**：自动识别自研基带与高通基带，自研基带外卡开启 5G SA 时可选 `NonPublicNetwork`（全网通用）或 `CMCC_cn`（内地移动 5G-A 专项，无损保留原卡 APN / VoLTE）。
+  - 「信息与诊断」新增基带类型识别与 `CMCC PRI (5G-A)` 状态展示；高通机型保持原有一键 `NonPublicNetwork` 流程不变。
+- **v2.1.0**
+  - 全面适配苹果自研基带（iPhone 16e C1、iPhone 17 Air C1X、iPhone 18 Pro / 18 Pro Max 非美版 C2）及双基带固件（精确分词隔离 `V64` 与 `V64s`，防止串配）。
+  - 完善 AltStore / SideStore 与 Sideloadly 安装说明，兼容至 iOS 27.3.1。
+
 ---
 
 ## 原理简述
