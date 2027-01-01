@@ -91,15 +91,28 @@ struct ContentView: View {
             ),
             presenting: confirmApplySlot
         ) { slot in
-            Button("取消", role: .cancel) {}
-            Button("备份并开启") {
-                model.applyOverlaySARoaming(for: slot)
+            let ov = model.overlayStatus(for: slot)
+            if ov?.isMainlandChinaCarrier != true && ov?.isAppleInHouseBaseband == true {
+                Button("NonPublic PRI（全网通用推荐）") {
+                    model.applyOverlaySARoaming(for: slot, priSource: .nonPublic)
+                }
+                Button("CMCC_cn PRI（内地移动 5G-A 专项）") {
+                    model.applyOverlaySARoaming(for: slot, priSource: .cmcc)
+                }
+                Button("取消", role: .cancel) {}
+            } else {
+                Button("取消", role: .cancel) {}
+                Button("备份并开启") {
+                    model.applyOverlaySARoaming(for: slot, priSource: .nonPublic)
+                }
             }
         } message: { slot in
             let ov = model.overlayStatus(for: slot)
             let fileName = (ov?.overlayPath as NSString?)?.lastPathComponent ?? "当前 Overlay"
             if ov?.isMainlandChinaCarrier == true {
                 Text("检测到 \(slot.title) 为国内卡（\(fileName)），将保留原厂 PRI 与 5G-A 优化，仅备份原文件并开启 5G SA、SA on Wi-Fi 与 VoNR 开关。\n\n完成后需关机再开机生效。")
+            } else if ov?.isAppleInHouseBaseband == true {
+                Text("检测到苹果自研基带（\(fileName)），将无损保留原卡 VoLTE / APN 并自动备份：\n• NonPublic PRI：官方全局 SA 漫游（移动/联通/电信/出境通用）\n• CMCC_cn PRI：借用移动原厂 PRI，额外带内地移动 5G-A / CA 调优（仅限漫游中国移动）\n\n完成后需关机再开机生效。")
             } else {
                 Text("保留 \(slot.title)（\(fileName)）原卡 VoLTE / APN 参数，自动备份原文件并写入 5G SA、SA on Wi-Fi、VoNR 及 NonPublicNetwork PRI。\n\n完成后需关机再开机生效。")
             }
@@ -195,6 +208,8 @@ struct ContentView: View {
             var parts: [String] = []
             if CSIsNonPublicDerPriPath(ov.derPriFileName) {
                 parts.append("NPN PRI")
+            } else if CSIsCMCCDerPriPath(ov.derPriFileName) {
+                parts.append("CMCC PRI (5G-A)")
             } else if let ver = ov.derPriFileVersion, !ver.isEmpty {
                 parts.append("PRI \(ver)")
             }

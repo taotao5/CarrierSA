@@ -63,9 +63,16 @@ struct DiagnosticsView: View {
                         let typeTag = (ov?.isMainlandChinaCarrier == true) ? "国内卡" : "漫游/境外卡"
                         infoRow(slot.title, value: "\(model.overlayDisplayName(for: slot)) · \(typeTag)")
                         if let ov {
+                            infoRow("基带类型", value: ov.isAppleInHouseBaseband ? "苹果自研基带（支持 NPN / CMCC PRI）" : "高通基带（NPN PRI）")
                             infoRow("Overlay", value: (ov.overlayPath as NSString?)?.lastPathComponent ?? "未检测到", monospaced: true)
+                            let patchLabel: String = {
+                                guard ov.isPatched else { return "未增强" }
+                                if ov.isMainlandChinaCarrier { return "已生效（原厂 PRI + SA）" }
+                                if CSIsCMCCDerPriPath(ov.derPriFileName) { return "已生效（CMCC PRI + SA / 5G-A）" }
+                                return "已生效（NPN PRI + SA Roaming）"
+                            }()
                             infoRow("增强状态",
-                                    value: ov.isPatched ? (ov.isMainlandChinaCarrier ? "已生效（原厂 PRI + SA）" : "已生效（NPN PRI + SA Roaming）") : "未增强",
+                                    value: patchLabel,
                                     tint: ov.isPatched ? .csGreen : .csMuted)
                             infoRow("已开参数", value: enabledParamsSummary(ov))
                             infoRow("PRI 版本", value: ov.derPriFileVersion ?? "默认", monospaced: true)
@@ -208,6 +215,8 @@ struct DiagnosticsView: View {
         var parts: [String] = []
         if CSIsNonPublicDerPriPath(ov.derPriFileName) {
             parts.append("NPN PRI")
+        } else if CSIsCMCCDerPriPath(ov.derPriFileName) {
+            parts.append("CMCC PRI (5G-A)")
         } else if let ver = ov.derPriFileVersion, !ver.isEmpty {
             parts.append("PRI \(ver)")
         }

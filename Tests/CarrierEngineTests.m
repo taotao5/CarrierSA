@@ -767,6 +767,50 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
     CHECK(!CSResolveNonPublicPriForBundle(dualNpn, @"device+carrier+45412+V99+74.0.plist", &relOut, &verOut),
           "overlay: unknown hardware token refuses to guess when multiple PRIs coexist");
 
+    // Verify Apple in-house baseband detection (known C1/C1X/C2 tokens + dynamic dyn_cps. probe).
+    CHECK(CSIsAppleInHouseBasebandForBundle(dualNpn, @"device+carrier+45412+V59+74.0.plist"),
+          "overlay: V59 (16e C1) detected as Apple in-house baseband");
+    CHECK(CSIsAppleInHouseBasebandForBundle(dualNpn, @"device+carrier+45412+D23+74.0.plist"),
+          "overlay: D23 (17 Air C1X) detected as Apple in-house baseband");
+    CHECK(CSIsAppleInHouseBasebandForBundle(dualNpn, @"device+carrier+45412+V64s+74.0.plist"),
+          "overlay: V64s (18 Pro C2) detected as Apple in-house baseband");
+    CHECK(!CSIsAppleInHouseBasebandForBundle(dualNpn, @"device+carrier+45412+V64+74.0.plist"),
+          "overlay: V64 (18 Pro US Qualcomm) NOT detected as Apple in-house baseband");
+    CHECK(!CSIsAppleInHouseBasebandForBundle(dualNpn, @"device+carrier+45412+V53+74.0.plist"),
+          "overlay: V53 (17 Pro Qualcomm) NOT detected as Apple in-house baseband");
+
+    NSString *futureAppleNpn = [root stringByAppendingPathComponent:@"FutureAppleNPN.bundle"];
+    [NSFileManager.defaultManager createDirectoryAtPath:futureAppleNpn withIntermediateDirectories:YES attributes:nil error:nil];
+    const char *applePriBytes = "DER...dyn_cps.ps_features.allow_nr_sa_roaming...";
+    [[NSData dataWithBytes:applePriBytes length:strlen(applePriBytes)]
+        writeToFile:[futureAppleNpn stringByAppendingPathComponent:@"overrides_V77.der.pri"] atomically:YES];
+    CHECK(CSIsAppleInHouseBasebandForBundle(futureAppleNpn, @"device+carrier+45412+V77+75.0.plist"),
+          "overlay: future Apple C-series PRI with dyn_cps. detected dynamically");
+
+    // Verify CMCC_cn.bundle PRI resolution for Apple in-house basebands (Mainland CMCC 5G-A mode).
+    NSString *dualCmcc = [root stringByAppendingPathComponent:@"DualCMCC.bundle"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dualCmcc withIntermediateDirectories:YES attributes:nil error:nil];
+    [[NSData dataWithBytes:"C2CMCC" length:6] writeToFile:[dualCmcc stringByAppendingPathComponent:@"overrides_V63_V64s_V68.der.pri"] atomically:YES];
+    [[NSPropertyListSerialization dataWithPropertyList:@{ @"DerPriFileName": @"overrides_V63_V64s_V68.der.pri", @"DerPriFileVersion": @"2.2.1" }
+                                                format:NSPropertyListXMLFormat_v1_0 options:0 error:nil]
+        writeToFile:[dualCmcc stringByAppendingPathComponent:@"overrides_V63_V64s_V68.plist"] atomically:YES];
+    [[NSData dataWithBytes:"QCCMCC" length:6] writeToFile:[dualCmcc stringByAppendingPathComponent:@"overrides_V64.der.pri"] atomically:YES];
+    [[NSPropertyListSerialization dataWithPropertyList:@{ @"DerPriFileName": @"overrides_V64.der.pri", @"DerPriFileVersion": @"6.2.161" }
+                                                format:NSPropertyListXMLFormat_v1_0 options:0 error:nil]
+        writeToFile:[dualCmcc stringByAppendingPathComponent:@"overrides_V64.plist"] atomically:YES];
+
+    CHECK(CSResolveCMCCPriForBundle(dualCmcc, @"device+carrier+45412+V64s+74.0.plist", &relOut, &verOut),
+          "overlay: CMCC_cn PRI resolves for Apple C2 V64s");
+    CHECK([relOut hasSuffix:@"CMCC_cn.bundle/overrides_V63_V64s_V68.der.pri"], "overlay: CMCC_cn relPath matches C2 PRI");
+    CHECK([verOut isEqualToString:@"2.2.1"], "overlay: CMCC_cn version matches 2.2.1");
+    CHECK(CSIsCMCCDerPriPath(relOut), "overlay: CSIsCMCCDerPriPath recognizes CMCC_cn PRI path");
+    CHECK(!CSIsNonPublicDerPriPath(relOut), "overlay: CMCC_cn PRI path is distinct from NonPublic PRI path");
+    CHECK(!CSResolveCMCCPriForBundle(dualCmcc, @"device+carrier+45412+V99+74.0.plist", &relOut, &verOut),
+          "overlay: CMCC_cn refuses to guess for unknown hardware token when multiple PRIs coexist");
+    CHECK(!CSResolveCMCCPriForBundle([root stringByAppendingPathComponent:@"MissingCMCC.bundle"],
+                                     @"device+carrier+45412+V64s+74.0.plist", &relOut, &verOut),
+          "overlay: missing CMCC_cn.bundle returns NO instead of falling back to NonPublic");
+
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
 }
 

@@ -924,6 +924,12 @@ BOOL CSIsNonPublicDerPriPath(NSString *_Nullable derPriFileName)
     return [derPriFileName containsString:@"NonPublicNetwork.bundle/"] && [derPriFileName hasSuffix:@".der.pri"];
 }
 
+BOOL CSIsCMCCDerPriPath(NSString *_Nullable derPriFileName)
+{
+    if (!derPriFileName.length) return NO;
+    return [derPriFileName containsString:@"CMCC_cn.bundle/"] && [derPriFileName hasSuffix:@".der.pri"];
+}
+
 static BOOL CSFileNameMatchesExactHardwareToken(NSString *fileName, NSString *_Nullable hwToken)
 {
     if (!fileName.length || !hwToken.length) return NO;
@@ -944,21 +950,27 @@ static BOOL CSFileNameMatchesExactHardwareToken(NSString *fileName, NSString *_N
     return NO;
 }
 
-BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
-                                    NSString *_Nullable overlayPath,
-                                    NSString *_Nullable *_Nullable relPathOut,
-                                    NSString *_Nullable *_Nullable versionOut)
+static BOOL CSResolvePriForBundleInternal(NSString *bundleDir,
+                                          NSString *bundleName,
+                                          NSString *_Nullable overlayPath,
+                                          BOOL allowMissingBundleFallback,
+                                          NSString *_Nullable *_Nullable relPathOut,
+                                          NSString *_Nullable *_Nullable versionOut,
+                                          NSString *_Nullable *_Nullable absPriPathOut)
 {
-    NSString *dir = nonPublicBundleDir.length ? nonPublicBundleDir : CSNonPublicBundlePath;
     BOOL isDir = NO;
-    if (![NSFileManager.defaultManager fileExistsAtPath:dir isDirectory:&isDir] || !isDir) {
-        // Host/test fallback when /System/Library/Carrier Bundles/iPhone/NonPublicNetwork.bundle is absent.
-        if (relPathOut) *relPathOut = CSNonPublicDerPriRelPath;
-        if (versionOut) *versionOut = CSNonPublicDerPriVersion;
-        return YES;
+    if (![NSFileManager.defaultManager fileExistsAtPath:bundleDir isDirectory:&isDir] || !isDir) {
+        if (allowMissingBundleFallback) {
+            // Host/test fallback when system bundle is absent.
+            if (relPathOut) *relPathOut = CSNonPublicDerPriRelPath;
+            if (versionOut) *versionOut = CSNonPublicDerPriVersion;
+            if (absPriPathOut) *absPriPathOut = nil;
+            return YES;
+        }
+        return NO;
     }
 
-    NSArray<NSString *> *entries = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]
+    NSArray<NSString *> *entries = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:bundleDir error:nil]
                                     sortedArrayUsingSelector:@selector(compare:)];
     NSString *hwToken = CSExtractHardwareTokenFromOverlayPath(overlayPath);
 
@@ -968,11 +980,11 @@ BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
 
     for (NSString *entry in entries) {
         if (![entry hasPrefix:@"overrides_"] || ![entry hasSuffix:@".plist"]) continue;
-        NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:[dir stringByAppendingPathComponent:entry]];
+        NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:[bundleDir stringByAppendingPathComponent:entry]];
         if (![d isKindOfClass:NSDictionary.class]) continue;
         NSString *priName = [d[@"DerPriFileName"] isKindOfClass:NSString.class] ? d[@"DerPriFileName"] : nil;
         if (!priName.length || ![priName hasSuffix:@".der.pri"]) continue;
-        if (![NSFileManager.defaultManager fileExistsAtPath:[dir stringByAppendingPathComponent:priName]]) continue;
+        if (![NSFileManager.defaultManager fileExistsAtPath:[bundleDir stringByAppendingPathComponent:priName]]) continue;
         NSString *ver = [d[@"DerPriFileVersion"] isKindOfClass:NSString.class] ? d[@"DerPriFileVersion"] : nil;
 
         [candidates addObject:@{
@@ -1020,11 +1032,66 @@ BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
         }
     }
 
-    NSString *rel = [@"../../../../../../System/Library/Carrier Bundles/iPhone/NonPublicNetwork.bundle"
-                     stringByAppendingPathComponent:chosen[@"pri"]];
+    NSString *prefix = [@"../../../../../../System/Library/Carrier Bundles/iPhone"
+                        stringByAppendingPathComponent:bundleName];
+    NSString *rel = [prefix stringByAppendingPathComponent:chosen[@"pri"]];
     if (relPathOut) *relPathOut = rel;
     if (versionOut) *versionOut = chosen[@"ver"] ?: CSNonPublicDerPriVersion;
+    if (absPriPathOut) *absPriPathOut = [bundleDir stringByAppendingPathComponent:chosen[@"pri"]];
     return YES;
+}
+
+BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
+                                    NSString *_Nullable overlayPath,
+                                    NSString *_Nullable *_Nullable relPathOut,
+                                    NSString *_Nullable *_Nullable versionOut)
+{
+    NSString *dir = nonPublicBundleDir.length ? nonPublicBundleDir : CSNonPublicBundlePath;
+    return CSResolvePriForBundleInternal(dir, @"NonPublicNetwork.bundle", overlayPath, YES, relPathOut, versionOut, NULL);
+}
+
+BOOL CSResolveCMCCPriForBundle(NSString *cmccBundleDir,
+                               NSString *_Nullable overlayPath,
+                               NSString *_Nullable *_Nullable relPathOut,
+                               NSString *_Nullable *_Nullable versionOut)
+{
+    NSString *dir = cmccBundleDir.length ? cmccBundleDir : CSCMCCNamedBundlePath;
+    return CSResolvePriForBundleInternal(dir, @"CMCC_cn.bundle", overlayPath, NO, relPathOut, versionOut, NULL);
+}
+
+BOOL CSIsAppleInHouseBasebandForBundle(NSString *nonPublicBundleDir,
+                                       NSString *_Nullable overlayPath)
+{
+    NSString *hwToken = CSExtractHardwareTokenFromOverlayPath(overlayPath);
+    if (hwToken.length > 0) {
+        // Known Apple in-house baseband hardware tokens:
+        // C1 (iPhone 16e: V59), C1X (iPhone 17 Air: D23), C2 (iPhone 18 Pro/Pro Max non-US: V63, V64s, V68).
+        static NSArray<NSString *> *knownAppleTokens;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            knownAppleTokens = @[@"V59", @"D23", @"V63", @"V64s", @"V68"];
+        });
+        for (NSString *tok in knownAppleTokens) {
+            if ([hwToken caseInsensitiveCompare:tok] == NSOrderedSame) {
+                return YES;
+            }
+        }
+    }
+
+    // Dynamic fallback: inspect the resolved NonPublicNetwork .der.pri for Apple's dyn_cps. schema.
+    NSString *dir = nonPublicBundleDir.length ? nonPublicBundleDir : CSNonPublicBundlePath;
+    NSString *absPriPath = nil;
+    if (CSResolvePriForBundleInternal(dir, @"NonPublicNetwork.bundle", overlayPath, NO, NULL, NULL, &absPriPath) &&
+        absPriPath.length > 0) {
+        NSData *data = [NSData dataWithContentsOfFile:absPriPath];
+        if (data.length > 0) {
+            NSData *marker = [@"dyn_cps." dataUsingEncoding:NSASCIIStringEncoding];
+            if ([data rangeOfData:marker options:0 range:NSMakeRange(0, data.length)].location != NSNotFound) {
+                return YES;
+            }
+        }
+    }
+    return NO;
 }
 
 static BOOL CSIsMainlandChinaOverlayPath(NSString *_Nullable overlayPath)
@@ -1247,6 +1314,7 @@ CSOverlayStatus *CSInspectOverlay(NSString *carrierBundlesRoot, NSInteger slot)
     }
     status.overlayExists = YES;
     status.isMainlandChinaCarrier = CSIsMainlandChinaOverlayPath(overlayPath);
+    status.isAppleInHouseBaseband = CSIsAppleInHouseBasebandForBundle(CSNonPublicBundlePath, overlayPath);
 
     struct stat bakSt;
     NSString *backupPath = CSOverlayBackupPathForFile(overlayPath);
@@ -1293,7 +1361,8 @@ CSOverlayStatus *CSInspectOverlay(NSString *carrierBundlesRoot, NSInteger slot)
     if (status.isMainlandChinaCarrier) {
         status.isPatched = basePatched;
     } else {
-        status.isPatched = basePatched && CSIsNonPublicDerPriPath(status.derPriFileName);
+        status.isPatched = basePatched && (CSIsNonPublicDerPriPath(status.derPriFileName) ||
+                                           CSIsCMCCDerPriPath(status.derPriFileName));
     }
     return status;
 }
@@ -1347,13 +1416,22 @@ CSOverlayOperationResult *CSApplyOverlaySARoaming(NSString *carrierBundlesRoot,
                                                   NSInteger slot,
                                                   BOOL lockDirectories)
 {
-    return CSApplyOverlaySARoamingWithName(carrierBundlesRoot, slot, lockDirectories, nil);
+    return CSApplyOverlaySARoamingWithOptions(carrierBundlesRoot, slot, lockDirectories, nil, CSPriSourceNonPublic);
 }
 
 CSOverlayOperationResult *CSApplyOverlaySARoamingWithName(NSString *carrierBundlesRoot,
                                                           NSInteger slot,
                                                           BOOL lockDirectories,
                                                           NSString *_Nullable customCarrierName)
+{
+    return CSApplyOverlaySARoamingWithOptions(carrierBundlesRoot, slot, lockDirectories, customCarrierName, CSPriSourceNonPublic);
+}
+
+CSOverlayOperationResult *CSApplyOverlaySARoamingWithOptions(NSString *carrierBundlesRoot,
+                                                             NSInteger slot,
+                                                             BOOL lockDirectories,
+                                                             NSString *_Nullable customCarrierName,
+                                                             CSPriSource priSource)
 {
     NSString *trimmedCustomName = [customCarrierName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     BOOL applyCustomName = trimmedCustomName.length > 0;
@@ -1387,12 +1465,22 @@ CSOverlayOperationResult *CSApplyOverlaySARoamingWithName(NSString *carrierBundl
     if (!isMainland) {
         NSString *resolvedPriRel = nil;
         NSString *resolvedPriVer = nil;
-        if (!CSResolveNonPublicPriForBundle(CSNonPublicBundlePath, activeOverlayPath, &resolvedPriRel, &resolvedPriVer)) {
-            res.ok = NO;
-            res.message = @"当前设备系统 NonPublicNetwork.bundle 中未找到匹配本机硬件代号的 .der.pri，暂不支持 PRI 挂载";
-            res.status = CSInspectOverlay(root, slot);
-            res.warnings = warnings.copy;
-            return res;
+        if (priSource == CSPriSourceCMCC) {
+            if (!CSResolveCMCCPriForBundle(CSCMCCNamedBundlePath, activeOverlayPath, &resolvedPriRel, &resolvedPriVer)) {
+                res.ok = NO;
+                res.message = @"当前设备系统 CMCC_cn.bundle 中未找到匹配本机硬件代号的 .der.pri，无法挂载 CMCC_cn PRI";
+                res.status = CSInspectOverlay(root, slot);
+                res.warnings = warnings.copy;
+                return res;
+            }
+        } else {
+            if (!CSResolveNonPublicPriForBundle(CSNonPublicBundlePath, activeOverlayPath, &resolvedPriRel, &resolvedPriVer)) {
+                res.ok = NO;
+                res.message = @"当前设备系统 NonPublicNetwork.bundle 中未找到匹配本机硬件代号的 .der.pri，暂不支持 PRI 挂载";
+                res.status = CSInspectOverlay(root, slot);
+                res.warnings = warnings.copy;
+                return res;
+            }
         }
         patchFields[@"DerPriFileName"] = resolvedPriRel ?: CSNonPublicDerPriRelPath;
         patchFields[@"DerPriFileVersion"] = resolvedPriVer ?: CSNonPublicDerPriVersion;
@@ -1534,6 +1622,8 @@ CSOverlayOperationResult *CSApplyOverlaySARoamingWithName(NSString *carrierBundl
     res.ok = YES;
     if (isMainland) {
         res.message = [NSString stringWithFormat:@"已为卡%ld（国内卡）开启 5G SA / VoNR 开关并保留原厂 PRI 与 5G-A 优化。请手动关机再开机生效。", (long)slot];
+    } else if (priSource == CSPriSourceCMCC) {
+        res.message = [NSString stringWithFormat:@"已为卡%ld写入 Overlay 增强（保留原卡 VoLTE/APN，开启 SA on Wi-Fi，借用 CMCC_cn 官方 PRI 获取内地移动 5G-A 调优）。请手动关机再开机生效。", (long)slot];
     } else {
         res.message = [NSString stringWithFormat:@"已为卡%ld写入 Overlay 增强（保留原卡 VoLTE/APN，开启 SA on Wi-Fi，挂载 NonPublic 官方 PRI）。请手动关机再开机生效。", (long)slot];
     }

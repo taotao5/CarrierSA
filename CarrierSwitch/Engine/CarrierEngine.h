@@ -14,8 +14,25 @@ FOUNDATION_EXPORT NSString * const CSNonPublicBundlePath;
 FOUNDATION_EXPORT NSString * const CSNonPublicDerPriRelPath;
 FOUNDATION_EXPORT NSString * const CSNonPublicDerPriVersion;
 
+/// PRI source for non-mainland roaming SIMs when patching Overlay.
+typedef NS_ENUM(NSInteger, CSPriSource) {
+    /// Default: NonPublicNetwork.bundle (universal 5G SA roaming for Qualcomm & Apple C-series).
+    CSPriSourceNonPublic = 0,
+    /// Apple in-house baseband (C1/C1X/C2) only: CMCC_cn.bundle (Mainland CMCC 5G-A tuning + feat_ehplmn_cmcc).
+    CSPriSourceCMCC NS_SWIFT_NAME(cmcc) = 1,
+};
+
 /// Returns YES if derPriFileName points to any NonPublicNetwork.bundle *.der.pri file.
 FOUNDATION_EXPORT BOOL CSIsNonPublicDerPriPath(NSString *_Nullable derPriFileName);
+
+/// Returns YES if derPriFileName points to any CMCC_cn.bundle *.der.pri file.
+FOUNDATION_EXPORT BOOL CSIsCMCCDerPriPath(NSString *_Nullable derPriFileName);
+
+/// Returns YES if the device's overlayPath / NonPublicNetwork.bundle corresponds to an
+/// Apple in-house baseband (C1/C1X/C2: V59, D23, V63, V64s, V68, or a resolved .der.pri
+/// containing Apple's dyn_cps.* configuration schema).
+FOUNDATION_EXPORT BOOL CSIsAppleInHouseBasebandForBundle(NSString *nonPublicBundleDir,
+                                                         NSString *_Nullable overlayPath);
 
 /// Dynamically resolves the device's NonPublicNetwork.bundle *.der.pri relative path and version
 /// (exact-token matching optional overlayPath hardware token like "V53", "V64", or "V64s" when multiple exist).
@@ -25,6 +42,13 @@ FOUNDATION_EXPORT BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleD
                                                       NSString *_Nullable overlayPath,
                                                       NSString *_Nullable *_Nullable relPathOut,
                                                       NSString *_Nullable *_Nullable versionOut);
+
+/// Dynamically resolves the device's CMCC_cn.bundle *.der.pri relative path and version
+/// using exact hardware-token matching. Used for Apple in-house baseband Mainland CMCC 5G-A mode.
+FOUNDATION_EXPORT BOOL CSResolveCMCCPriForBundle(NSString *cmccBundleDir,
+                                                 NSString *_Nullable overlayPath,
+                                                 NSString *_Nullable *_Nullable relPathOut,
+                                                 NSString *_Nullable *_Nullable versionOut);
 
 typedef NS_ENUM(NSInteger, CSLinkKind) {
     CSLinkKindMissing = 0,
@@ -144,6 +168,7 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *CSDetectActiveDataSlot(void);
 @property (nonatomic, assign) BOOL hasBackup;
 @property (nonatomic, assign) BOOL isPatched;
 @property (nonatomic, assign) BOOL isMainlandChinaCarrier;
+@property (nonatomic, assign) BOOL isAppleInHouseBaseband;
 @property (nonatomic, assign) BOOL allowSAOnWiFi;
 @property (nonatomic, assign) BOOL show5GSA;
 @property (nonatomic, assign) BOOL enable5GSAByDefault;
@@ -181,6 +206,12 @@ FOUNDATION_EXPORT CSOverlayOperationResult *CSApplyOverlaySARoamingWithName(NSSt
                                                                             NSInteger slot,
                                                                             BOOL lockDirectories,
                                                                             NSString *_Nullable customCarrierName);
+
+FOUNDATION_EXPORT CSOverlayOperationResult *CSApplyOverlaySARoamingWithOptions(NSString *carrierBundlesRoot,
+                                                                               NSInteger slot,
+                                                                               BOOL lockDirectories,
+                                                                               NSString *_Nullable customCarrierName,
+                                                                               CSPriSource priSource);
 
 /// Updates ONLY the status bar / roaming operator name fields in the slot's
 /// active Overlay plist without touching 5G SA, VoNR, or NonPublic PRI.

@@ -24,7 +24,7 @@
 
 基于原卡自身的运营商 Overlay 配置进行**无损增量增强**，无需整包替换运营商配置即可在保持原卡 **VoLTE / IMS / APN** 完整的前提下，同时解锁：
 
-- **5G SA 国际漫游**（境外卡自动挂载官方 `NonPublicNetwork` PRI；国内卡自动保留原厂 PRI 与 5G-A 优化）
+- **5G SA 国际漫游**（高通外卡自动挂载官方 `NonPublicNetwork` PRI；**苹果自研基带 C1/C1X/C2 外卡可选 `NonPublicNetwork` 全网通用 PRI 或 `CMCC_cn` 内地移动 5G-A 专项 PRI**；国内卡自动保留原厂 PRI 与 5G-A 优化）
 - **SA on Wi-Fi**（连上 Wi-Fi 时保持 5G SA 驻留，不再回落 4G LTE）
 - **自定义信号名称 & 5G 图标显示**（点击卡片右上角「更改」可独立自定义状态栏运营商名，及切换 `5G+` / `5GA` / `5G UC` / `5G UW`）
 - **4 目录防回写保护（`0555 + uchg`）与一键解锁**（方便随时切换 eSIM）

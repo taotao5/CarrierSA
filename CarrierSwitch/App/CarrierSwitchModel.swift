@@ -289,7 +289,7 @@ final class CarrierSwitchModel: ObservableObject {
 
     // MARK: - Overlay 5G SA Roaming Patch
 
-    func applyOverlaySARoaming(for targetSlot: CarrierSlot? = nil) {
+    func applyOverlaySARoaming(for targetSlot: CarrierSlot? = nil, priSource: CSPriSource = .nonPublic) {
         guard !isWorking else { return }
         let slot = targetSlot ?? selectedSlot
         if slot != selectedSlot { setSelectedSlot(slot) }
@@ -299,11 +299,12 @@ final class CarrierSwitchModel: ObservableObject {
         isWorking = true
         writeGeneration += 1
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = CSApplyOverlaySARoamingWithName(
+            let result = CSApplyOverlaySARoamingWithOptions(
                 CSCarrierBundlesRootPath,
                 slot.rawValue,
                 lock,
-                existingCustom.isEmpty ? nil : existingCustom
+                existingCustom.isEmpty ? nil : existingCustom,
+                priSource
             )
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -506,6 +507,7 @@ final class CarrierSwitchModel: ObservableObject {
                 lines.append("")
                 lines.append("— Overlay (slot \(ov.slot)\(ov.isMainlandChinaCarrier ? " · 国内卡" : " · 漫游/境外卡")) —")
                 lines.append("carrierName: \(ov.carrierName ?? "—") · statusBar: \(ov.statusBarCarrierName ?? "—")")
+                lines.append("baseband: \(ov.isAppleInHouseBaseband ? "Apple C-series" : "Qualcomm")")
                 lines.append("overlayPath: \(ov.overlayPath ?? "—")")
                 lines.append("overlayReadable: \(ov.overlayReadable) · isPatched: \(ov.isPatched) · hasBackup: \(ov.hasBackup)")
                 lines.append("allowSAOnWiFi: \(ov.allowSAOnWiFi) · show5GSA: \(ov.show5GSA) · supportsVoNR: \(ov.supportsVoNR) · smsOverNR: \(ov.smsOverNR)")
