@@ -950,6 +950,82 @@ static BOOL CSFileNameMatchesExactHardwareToken(NSString *fileName, NSString *_N
     return NO;
 }
 
+/// Firmware-verified hardware-token fallback for sandboxed iOS builds where
+/// /System/Library/Carrier Bundles/iPhone/* cannot be enumerated via NSFileManager.
+static BOOL CSResolveKnownHardwareTokenPri(NSString *bundleName,
+                                           NSString *_Nullable overlayPath,
+                                           NSString *_Nullable *_Nullable relPathOut,
+                                           NSString *_Nullable *_Nullable versionOut)
+{
+    NSString *hwToken = CSExtractHardwareTokenFromOverlayPath(overlayPath);
+    BOOL isCMCC = [bundleName isEqualToString:@"CMCC_cn.bundle"];
+    NSString *priName = nil;
+    NSString *priVer = nil;
+
+    if (hwToken.length > 0) {
+        if ([hwToken caseInsensitiveCompare:@"V63"] == NSOrderedSame ||
+            [hwToken caseInsensitiveCompare:@"V64s"] == NSOrderedSame ||
+            [hwToken caseInsensitiveCompare:@"V68"] == NSOrderedSame) {
+            // iPhone 18 Pro / 18 Pro Max (Apple C2)
+            priName = @"overrides_V63_V64s_V68.der.pri";
+            priVer = isCMCC ? @"0.2.1" : @"0.0.1";
+        } else if ([hwToken caseInsensitiveCompare:@"D23"] == NSOrderedSame) {
+            // iPhone 17 Air (Apple C1X)
+            priName = @"overrides_D23.der.pri";
+            priVer = isCMCC ? @"0.2.1" : @"0.0.2";
+        } else if ([hwToken caseInsensitiveCompare:@"V59"] == NSOrderedSame) {
+            // iPhone 16e (Apple C1)
+            priName = @"overrides_V59.der.pri";
+            priVer = isCMCC ? @"2.2.1" : @"0.2.1";
+        } else if (!isCMCC && [hwToken caseInsensitiveCompare:@"V64"] == NSOrderedSame) {
+            // iPhone 18 Pro US (Qualcomm X80)
+            priName = @"overrides_V64.der.pri";
+            priVer = @"6.0.161";
+        } else if (!isCMCC &&
+                   ([hwToken caseInsensitiveCompare:@"V53"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"V54"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"V57"] == NSOrderedSame)) {
+            // iPhone 17 / 17 Pro / 17 Pro Max (Qualcomm X80)
+            priName = @"overrides_V53_V54_V57.der.pri";
+            priVer = @"0.1.161";
+        }
+    }
+
+    // Secondary sandbox fallback: derive the exact .der.pri basename from the device's own
+    // original Overlay plist (or its .carrierswitch-orig.bak) when it matches hwToken.
+    if (!priName.length && overlayPath.length > 0 && [overlayPath isAbsolutePath]) {
+        NSArray<NSString *> *plistCandidates = @[
+            [overlayPath stringByAppendingString:@".carrierswitch-orig.bak"],
+            overlayPath,
+        ];
+        for (NSString *candPath in plistCandidates) {
+            NSString *parent = candPath.stringByDeletingLastPathComponent;
+            if (parent.length > 0) wq_grant(parent);
+            wq_grant(candPath);
+            NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:candPath];
+            if (![d isKindOfClass:NSDictionary.class]) continue;
+            NSString *origPri = [d[@"DerPriFileName"] isKindOfClass:NSString.class] ? d[@"DerPriFileName"] : nil;
+            NSString *base = origPri.lastPathComponent;
+            if (!base.length || ![base hasSuffix:@".der.pri"]) continue;
+            if (hwToken.length > 0 && !CSFileNameMatchesExactHardwareToken(base, hwToken)) continue;
+            priName = base;
+            NSString *origVer = [d[@"DerPriFileVersion"] isKindOfClass:NSString.class] ? d[@"DerPriFileVersion"] : nil;
+            priVer = isCMCC ? (origVer.length ? origVer : @"0.2.1") : CSNonPublicDerPriVersion;
+            break;
+        }
+    }
+
+    if (!priName.length) {
+        return NO;
+    }
+
+    NSString *prefix = [@"../../../../../../System/Library/Carrier Bundles/iPhone"
+                        stringByAppendingPathComponent:bundleName];
+    if (relPathOut) *relPathOut = [prefix stringByAppendingPathComponent:priName];
+    if (versionOut) *versionOut = priVer ?: CSNonPublicDerPriVersion;
+    return YES;
+}
+
 static BOOL CSResolvePriForBundleInternal(NSString *bundleDir,
                                           NSString *bundleName,
                                           NSString *_Nullable overlayPath,
@@ -960,8 +1036,14 @@ static BOOL CSResolvePriForBundleInternal(NSString *bundleDir,
 {
     BOOL isDir = NO;
     if (![NSFileManager.defaultManager fileExistsAtPath:bundleDir isDirectory:&isDir] || !isDir) {
+        // Inside the iOS app sandbox (hotd0g / worse_query), /System/Library/Carrier Bundles/iPhone/*
+        // cannot be listed directly. Resolve via firmware-verified hardware-token mapping or the
+        // device's own original Overlay DerPriFileName first.
+        if (CSResolveKnownHardwareTokenPri(bundleName, overlayPath, relPathOut, versionOut)) {
+            if (absPriPathOut) *absPriPathOut = nil;
+            return YES;
+        }
         if (allowMissingBundleFallback) {
-            // Host/test fallback when system bundle is absent.
             if (relPathOut) *relPathOut = CSNonPublicDerPriRelPath;
             if (versionOut) *versionOut = CSNonPublicDerPriVersion;
             if (absPriPathOut) *absPriPathOut = nil;

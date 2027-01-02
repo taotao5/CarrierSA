@@ -807,9 +807,43 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
     CHECK(!CSIsNonPublicDerPriPath(relOut), "overlay: CMCC_cn PRI path is distinct from NonPublic PRI path");
     CHECK(!CSResolveCMCCPriForBundle(dualCmcc, @"device+carrier+45412+V99+74.0.plist", &relOut, &verOut),
           "overlay: CMCC_cn refuses to guess for unknown hardware token when multiple PRIs coexist");
-    CHECK(!CSResolveCMCCPriForBundle([root stringByAppendingPathComponent:@"MissingCMCC.bundle"],
-                                     @"device+carrier+45412+V64s+74.0.plist", &relOut, &verOut),
-          "overlay: missing CMCC_cn.bundle returns NO instead of falling back to NonPublic");
+    NSString *missingDir = [root stringByAppendingPathComponent:@"SandboxBlockedSystemBundle"];
+    // Sandboxed iOS builds cannot list /System/Library/Carrier Bundles/iPhone/*; verify exact hardware-token fallback!
+    CHECK(CSResolveCMCCPriForBundle(missingDir, @"device+carrier+45412+V63+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox fallback resolves CMCC_cn PRI for HK 18 Pro V63");
+    CHECK([relOut hasSuffix:@"CMCC_cn.bundle/overrides_V63_V64s_V68.der.pri"], "overlay: sandbox V63 CMCC_cn relPath");
+    CHECK([verOut isEqualToString:@"0.2.1"], "overlay: sandbox V63 CMCC_cn version 0.2.1");
+
+    CHECK(CSResolveNonPublicPriForBundle(missingDir, @"device+carrier+45412+V63+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox fallback resolves NonPublic PRI for HK 18 Pro V63");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_V63_V64s_V68.der.pri"], "overlay: sandbox V63 NonPublic relPath");
+    CHECK([verOut isEqualToString:@"0.0.1"], "overlay: sandbox V63 NonPublic version 0.0.1");
+
+    CHECK(CSResolveNonPublicPriForBundle(missingDir, @"device+carrier+45412+V64+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox fallback resolves NonPublic PRI for US 18 Pro V64");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_V64.der.pri"], "overlay: sandbox V64 NonPublic relPath");
+    CHECK([verOut isEqualToString:@"6.0.161"], "overlay: sandbox V64 NonPublic version 6.0.161");
+
+    CHECK(CSResolveCMCCPriForBundle(missingDir, @"device+carrier+45412+D23+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox fallback resolves CMCC_cn PRI for 17 Air D23");
+    CHECK([relOut hasSuffix:@"CMCC_cn.bundle/overrides_D23.der.pri"], "overlay: sandbox D23 CMCC_cn relPath");
+
+    CHECK(CSResolveCMCCPriForBundle(missingDir, @"device+carrier+45412+V59+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox fallback resolves CMCC_cn PRI for 16e V59");
+    CHECK([relOut hasSuffix:@"CMCC_cn.bundle/overrides_V59.der.pri"], "overlay: sandbox V59 CMCC_cn relPath");
+    CHECK([verOut isEqualToString:@"2.2.1"], "overlay: sandbox V59 CMCC_cn version 2.2.1");
+
+    CHECK(!CSResolveCMCCPriForBundle(missingDir, @"device+carrier+45412+V99+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox CMCC_cn returns NO for unknown hardware token without overlay file");
+
+    // Verify secondary sandbox fallback: deriving DerPriFileName basename from the device's own Overlay plist.
+    NSString *d83Ov = [root stringByAppendingPathComponent:@"device+carrier+45412+D83+74.0.plist"];
+    [[NSPropertyListSerialization dataWithPropertyList:@{ @"DerPriFileName": @"overrides_D83_D84.der.pri", @"DerPriFileVersion": @"5.1.120" }
+                                                format:NSPropertyListXMLFormat_v1_0 options:0 error:nil]
+        writeToFile:d83Ov atomically:YES];
+    CHECK(CSResolveNonPublicPriForBundle(missingDir, d83Ov, &relOut, &verOut),
+          "overlay: sandbox fallback derives NonPublic PRI basename from Overlay plist for D83");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_D83_D84.der.pri"], "overlay: derived D83 relPath matches");
 
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
 }

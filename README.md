@@ -39,6 +39,8 @@
 
 ## 版本更新
 
+- **v2.2.1**
+  - 修复免越狱沙盒环境下无法枚举 `/System/Library/Carrier Bundles/iPhone/` 导致港版 iPhone 18 Pro（`V63`）等机型选择 `CMCC_cn PRI` 报错、或 `NonPublic PRI` 误回退到 `V53_V54_V57` 的问题；新增按固件实测硬件代号表 + 原卡 Overlay `DerPriFileName` 自动推导的沙盒安全解析。
 - **v2.2.0**
   - 新增**苹果自研基带（C1 / C1X / C2）双 PRI 模式**：自动识别自研基带与高通基带，自研基带外卡开启 5G SA 时可选 `NonPublicNetwork`（全网通用）或 `CMCC_cn`（内地移动 5G-A 专项，无损保留原卡 APN / VoLTE）。
   - 「信息与诊断」新增基带类型识别与 `CMCC PRI (5G-A)` 状态展示；高通机型保持原有一键 `NonPublicNetwork` 流程不变。
