@@ -16,7 +16,7 @@
 | iPhone 17 / 17 Pro / 17 Pro Max | 高通 X80 | 支持（主力实测） |
 | iPhone 17 Air | 苹果 C1X | 支持 |
 | iPhone 18 Pro / 18 Pro Max | 苹果 C2 / 高通 | 支持 |
-| iPhone 14 系列 | 高通 X65 | 待实测 |
+| iPhone 14 系列 | 高通 X65 | 支持 |
 
 > **iOS 版本要求**：
 > - **免越狱版（`worse_query` / `hotd0g`）**：需未修复对应用户域读写通道的 iOS 版本（实测支持至 **iOS 27.3.1**，其中 iOS 27.3+ 自动走 `hotd0g` 通道）。
@@ -40,7 +40,8 @@
 ## 版本更新
 
 - **v2.2.1**
-  - 修复免越狱沙盒环境下无法枚举 `/System/Library/Carrier Bundles/iPhone/` 导致港版 iPhone 18 Pro（`V63`）等机型选择 `CMCC_cn PRI` 报错、或 `NonPublic PRI` 误回退到 `V53_V54_V57` 的问题；新增按固件实测硬件代号表 + 原卡 Overlay `DerPriFileName` 自动推导的沙盒安全解析。
+  - 修复免越狱沙盒环境下无法枚举 `/System/Library/Carrier Bundles/iPhone/` 导致港版 iPhone 18 Pro（`V63`）等机型选择 `CMCC_cn PRI` 报错、或 `NonPublic PRI` 误回退到 `V53_V54_V57` 的问题。
+  - 补全 **iPhone 14 / 15 / 16 / 16e / 17 / 17 Air / 18 Pro 全五代机型** 的固件实测 PRI 精确映射表 + 原卡 Overlay `DerPriFileName` 自动推导；无法确认的未知机型直接安全拦截。
 - **v2.2.0**
   - 新增**苹果自研基带（C1 / C1X / C2）双 PRI 模式**：自动识别自研基带与高通基带，自研基带外卡开启 5G SA 时可选 `NonPublicNetwork`（全网通用）或 `CMCC_cn`（内地移动 5G-A 专项，无损保留原卡 APN / VoLTE）。
   - 「信息与诊断」新增基带类型识别与 `CMCC PRI (5G-A)` 状态展示；高通机型保持原有一键 `NonPublicNetwork` 流程不变。

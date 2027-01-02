@@ -838,14 +838,30 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
     CHECK(!CSResolveNonPublicPriForBundle(missingDir, @"device+carrier+45412+V99+74.0.plist", &relOut, &verOut),
           "overlay: sandbox NonPublic also blocks unknown hardware token instead of guessing V53");
 
-    // Verify secondary sandbox fallback: deriving DerPriFileName basename from the device's own Overlay plist.
-    NSString *d83Ov = [root stringByAppendingPathComponent:@"device+carrier+45412+D83+74.0.plist"];
-    [[NSPropertyListSerialization dataWithPropertyList:@{ @"DerPriFileName": @"overrides_D83_D84.der.pri", @"DerPriFileVersion": @"5.1.120" }
+    // Verify firmware-verified sandbox lookup for iPhone 14 / 15 / 16 series.
+    CHECK(CSResolveNonPublicPriForBundle(missingDir, @"device+carrier+45412+D93+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox fallback resolves NonPublic PRI for 16 Pro D93");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_D93_D94_D47_D48.der.pri"], "overlay: sandbox D93 relPath");
+    CHECK([verOut isEqualToString:@"0.1.163"], "overlay: sandbox D93 version 0.1.163");
+
+    CHECK(CSResolveNonPublicPriForBundle(missingDir, @"device+carrier+45412+D83+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox fallback resolves NonPublic PRI for 15 Pro D83");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_D83_D84_D37_D38.der.pri"], "overlay: sandbox D83 relPath");
+    CHECK([verOut isEqualToString:@"0.1.166"], "overlay: sandbox D83 version 0.1.166");
+
+    CHECK(CSResolveNonPublicPriForBundle(missingDir, @"device+carrier+45412+D73+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox fallback resolves NonPublic PRI for 14 Pro D73");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_D73_D74_D27_D28.der.pri"], "overlay: sandbox D73 relPath");
+    CHECK([verOut isEqualToString:@"0.1.165"], "overlay: sandbox D73 version 0.1.165");
+
+    // Verify secondary sandbox fallback: deriving DerPriFileName basename from the device's own Overlay plist for unknown future token.
+    NSString *x99Ov = [root stringByAppendingPathComponent:@"device+carrier+45412+X99+74.0.plist"];
+    [[NSPropertyListSerialization dataWithPropertyList:@{ @"DerPriFileName": @"overrides_X98_X99.der.pri", @"DerPriFileVersion": @"7.0.1" }
                                                 format:NSPropertyListXMLFormat_v1_0 options:0 error:nil]
-        writeToFile:d83Ov atomically:YES];
-    CHECK(CSResolveNonPublicPriForBundle(missingDir, d83Ov, &relOut, &verOut),
-          "overlay: sandbox fallback derives NonPublic PRI basename from Overlay plist for D83");
-    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_D83_D84.der.pri"], "overlay: derived D83 relPath matches");
+        writeToFile:x99Ov atomically:YES];
+    CHECK(CSResolveNonPublicPriForBundle(missingDir, x99Ov, &relOut, &verOut),
+          "overlay: sandbox fallback derives NonPublic PRI basename from Overlay plist for future token X99");
+    CHECK([relOut hasSuffix:@"NonPublicNetwork.bundle/overrides_X98_X99.der.pri"], "overlay: derived X99 relPath matches");
 
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
 }

@@ -988,6 +988,30 @@ static BOOL CSResolveKnownHardwareTokenPri(NSString *bundleName,
             // iPhone 17 / 17 Pro / 17 Pro Max (Qualcomm X80)
             priName = @"overrides_V53_V54_V57.der.pri";
             priVer = @"0.1.161";
+        } else if (!isCMCC &&
+                   ([hwToken caseInsensitiveCompare:@"D93"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"D94"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"D47"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"D48"] == NSOrderedSame)) {
+            // iPhone 16 / 16 Plus / 16 Pro / 16 Pro Max (Qualcomm X71)
+            priName = @"overrides_D93_D94_D47_D48.der.pri";
+            priVer = @"0.1.163";
+        } else if (!isCMCC &&
+                   ([hwToken caseInsensitiveCompare:@"D83"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"D84"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"D37"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"D38"] == NSOrderedSame)) {
+            // iPhone 15 / 15 Plus / 15 Pro / 15 Pro Max (Qualcomm X70)
+            priName = @"overrides_D83_D84_D37_D38.der.pri";
+            priVer = @"0.1.166";
+        } else if (!isCMCC &&
+                   ([hwToken caseInsensitiveCompare:@"D73"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"D74"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"D27"] == NSOrderedSame ||
+                    [hwToken caseInsensitiveCompare:@"D28"] == NSOrderedSame)) {
+            // iPhone 14 / 14 Plus / 14 Pro / 14 Pro Max (Qualcomm X65)
+            priName = @"overrides_D73_D74_D27_D28.der.pri";
+            priVer = @"0.1.165";
         }
     }
 
