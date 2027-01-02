@@ -1029,7 +1029,6 @@ static BOOL CSResolveKnownHardwareTokenPri(NSString *bundleName,
 static BOOL CSResolvePriForBundleInternal(NSString *bundleDir,
                                           NSString *bundleName,
                                           NSString *_Nullable overlayPath,
-                                          BOOL allowMissingBundleFallback,
                                           NSString *_Nullable *_Nullable relPathOut,
                                           NSString *_Nullable *_Nullable versionOut,
                                           NSString *_Nullable *_Nullable absPriPathOut)
@@ -1038,14 +1037,8 @@ static BOOL CSResolvePriForBundleInternal(NSString *bundleDir,
     if (![NSFileManager.defaultManager fileExistsAtPath:bundleDir isDirectory:&isDir] || !isDir) {
         // Inside the iOS app sandbox (hotd0g / worse_query), /System/Library/Carrier Bundles/iPhone/*
         // cannot be listed directly. Resolve via firmware-verified hardware-token mapping or the
-        // device's own original Overlay DerPriFileName first.
+        // device's own original Overlay DerPriFileName; never guess a wrong model's PRI.
         if (CSResolveKnownHardwareTokenPri(bundleName, overlayPath, relPathOut, versionOut)) {
-            if (absPriPathOut) *absPriPathOut = nil;
-            return YES;
-        }
-        if (allowMissingBundleFallback) {
-            if (relPathOut) *relPathOut = CSNonPublicDerPriRelPath;
-            if (versionOut) *versionOut = CSNonPublicDerPriVersion;
             if (absPriPathOut) *absPriPathOut = nil;
             return YES;
         }
@@ -1129,7 +1122,7 @@ BOOL CSResolveNonPublicPriForBundle(NSString *nonPublicBundleDir,
                                     NSString *_Nullable *_Nullable versionOut)
 {
     NSString *dir = nonPublicBundleDir.length ? nonPublicBundleDir : CSNonPublicBundlePath;
-    return CSResolvePriForBundleInternal(dir, @"NonPublicNetwork.bundle", overlayPath, YES, relPathOut, versionOut, NULL);
+    return CSResolvePriForBundleInternal(dir, @"NonPublicNetwork.bundle", overlayPath, relPathOut, versionOut, NULL);
 }
 
 BOOL CSResolveCMCCPriForBundle(NSString *cmccBundleDir,
@@ -1138,7 +1131,7 @@ BOOL CSResolveCMCCPriForBundle(NSString *cmccBundleDir,
                                NSString *_Nullable *_Nullable versionOut)
 {
     NSString *dir = cmccBundleDir.length ? cmccBundleDir : CSCMCCNamedBundlePath;
-    return CSResolvePriForBundleInternal(dir, @"CMCC_cn.bundle", overlayPath, NO, relPathOut, versionOut, NULL);
+    return CSResolvePriForBundleInternal(dir, @"CMCC_cn.bundle", overlayPath, relPathOut, versionOut, NULL);
 }
 
 BOOL CSIsAppleInHouseBasebandForBundle(NSString *nonPublicBundleDir,
@@ -1163,7 +1156,7 @@ BOOL CSIsAppleInHouseBasebandForBundle(NSString *nonPublicBundleDir,
     // Dynamic fallback: inspect the resolved NonPublicNetwork .der.pri for Apple's dyn_cps. schema.
     NSString *dir = nonPublicBundleDir.length ? nonPublicBundleDir : CSNonPublicBundlePath;
     NSString *absPriPath = nil;
-    if (CSResolvePriForBundleInternal(dir, @"NonPublicNetwork.bundle", overlayPath, NO, NULL, NULL, &absPriPath) &&
+    if (CSResolvePriForBundleInternal(dir, @"NonPublicNetwork.bundle", overlayPath, NULL, NULL, &absPriPath) &&
         absPriPath.length > 0) {
         NSData *data = [NSData dataWithContentsOfFile:absPriPath];
         if (data.length > 0) {

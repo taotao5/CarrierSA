@@ -835,6 +835,8 @@ static void CSTestOverlaySARoamingPatchAndRestore(void)
 
     CHECK(!CSResolveCMCCPriForBundle(missingDir, @"device+carrier+45412+V99+74.0.plist", &relOut, &verOut),
           "overlay: sandbox CMCC_cn returns NO for unknown hardware token without overlay file");
+    CHECK(!CSResolveNonPublicPriForBundle(missingDir, @"device+carrier+45412+V99+74.0.plist", &relOut, &verOut),
+          "overlay: sandbox NonPublic also blocks unknown hardware token instead of guessing V53");
 
     // Verify secondary sandbox fallback: deriving DerPriFileName basename from the device's own Overlay plist.
     NSString *d83Ov = [root stringByAppendingPathComponent:@"device+carrier+45412+D83+74.0.plist"];
